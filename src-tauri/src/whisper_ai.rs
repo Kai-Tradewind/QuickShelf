@@ -1,12 +1,10 @@
-use crate::ai::shared_ort_env;
+use crate::ai::{download_if_missing, shared_ort_env};
 use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
 use rustfft::{num_complex::Complex, FftPlanner};
 use std::f32::consts::PI;
-use std::fs::File;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tokenizers::Tokenizer;
 
 const WHISPER_ENCODER_URL: &str =
@@ -388,21 +386,6 @@ pub fn compute_whisper_log_mel(pcm_16k: &[f32], mel_filters: &[Vec<f32>]) -> Vec
     }
 
     out
-}
-
-fn download_if_missing(url: &str, target: &Path) -> Result<(), String> {
-    if target.exists() {
-        return Ok(());
-    }
-    let tmp = target.with_extension("downloading");
-    let resp = ureq::get(url)
-        .call()
-        .map_err(|e| format!("Failed downloading {}: {}", url, e))?;
-    let mut reader = resp.into_reader();
-    let mut file = File::create(&tmp).map_err(|e| e.to_string())?;
-    io::copy(&mut reader, &mut file).map_err(|e| format!("Write failed for {}: {}", url, e))?;
-    std::fs::rename(&tmp, target).map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 #[cfg(test)]

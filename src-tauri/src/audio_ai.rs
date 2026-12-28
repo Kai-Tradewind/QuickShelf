@@ -1,12 +1,10 @@
-use crate::ai::{cosine_similarity, l2_normalize, shared_ort_env};
+use crate::ai::{cosine_similarity, download_if_missing, l2_normalize, shared_ort_env};
 use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
 use rustfft::{num_complex::Complex, FftPlanner};
 use std::f32::consts::PI;
-use std::fs::File;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tokenizers::Tokenizer;
 
 const CLAP_AUDIO_URL: &str =
@@ -405,21 +403,6 @@ pub fn compute_clap_log_mel(pcm: &[f32], mel_fb: &[Vec<f32>]) -> Vec<f32> {
     }
 
     out
-}
-
-fn download_if_missing(url: &str, dest: &Path) -> Result<(), String> {
-    if dest.exists() {
-        return Ok(());
-    }
-    let tmp = dest.with_extension("download");
-    let resp = ureq::get(url)
-        .call()
-        .map_err(|e| format!("CLAP model download failed for {}: {}", url, e))?;
-    let mut reader = resp.into_reader();
-    let mut file = File::create(&tmp).map_err(|e| e.to_string())?;
-    io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 #[cfg(test)]

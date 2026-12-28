@@ -159,18 +159,68 @@ fn collect_hero_filmstrip_images(clips: &[ClipRecord], max_images: usize) -> (Ve
     (images, names)
 }
 
+/// Enforces QuickShelf's 100% local privacy boundary: only loopback (`localhost`, `127.0.0.1`, `[::1]`)
+/// or RFC1918 private LAN addresses are allowed for the local LLM endpoint (blocks public hosts & cloud metadata IPs).
+pub fn validate_local_llm_endpoint(endpoint: &str) -> Result<String, String> {
+    let base = endpoint.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err("Local LLM endpoint is empty.".to_string());
+    }
+    let rest = if let Some(r) = base.strip_prefix("http://") {
+        r
+    } else if let Some(r) = base.strip_prefix("https://") {
+        r
+    } else {
+        return Err("Local LLM endpoint must start with http:// or https://.".to_string());
+    };
+
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.contains('@') {
+        return Err("Credentials in Local LLM URL are not allowed.".to_string());
+    }
+    let host = if authority.starts_with('[') {
+        authority
+            .split(']')
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('[')
+            .to_lowercase()
+    } else {
+        authority.split(':').next().unwrap_or("").to_lowercase()
+    };
+
+    let is_local = if host == "localhost" || host == "::1" {
+        true
+    } else if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        let [a, b, _, _] = ip.octets();
+        ip.is_loopback()
+            || a == 10
+            || (a == 192 && b == 168)
+            || (a == 172 && (16..=31).contains(&b))
+    } else {
+        false
+    };
+
+    if !is_local {
+        return Err(format!(
+            "Blocked non-local LLM host '{}'. QuickShelf only sends clip metadata to local loopback or private LAN servers.",
+            host
+        ));
+    }
+    Ok(base.to_string())
+}
+
 /// Probes an optional local LLM server (Ollama or OpenAI-compatible LM Studio / llama.cpp).
 /// Always returns cleanly within ~1.5s without throwing if no local LLM is running.
 pub fn probe_local_llm(endpoint: &str, configured_model: &str) -> LocalLlmStatus {
-    let base = endpoint.trim().trim_end_matches('/');
-    if base.is_empty() {
+    let Ok(base) = validate_local_llm_endpoint(endpoint) else {
         return LocalLlmStatus {
             available: false,
-            endpoint: String::new(),
+            endpoint: endpoint.trim().to_string(),
             detected_models: Vec::new(),
             active_model: String::new(),
         };
-    }
+    };
 
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_millis(800))
@@ -230,10 +280,10 @@ pub fn probe_local_llm(endpoint: &str, configured_model: &str) -> LocalLlmStatus
 
 /// Pulls a model directly through the user's running local Ollama server (`POST /api/pull`).
 pub fn pull_ollama_model(endpoint: &str, model_name: &str) -> Result<OllamaPullResult, String> {
-    let base = endpoint.trim().trim_end_matches('/');
+    let base = validate_local_llm_endpoint(endpoint)?;
     let model = model_name.trim();
-    if base.is_empty() || model.is_empty() {
-        return Err("Provide both a valid Ollama endpoint and model name (e.g. gemma3:4b).".to_string());
+    if model.is_empty() {
+        return Err("Provide a valid model name (e.g. gemma3:4b).".to_string());
     }
 
     let agent = ureq::AgentBuilder::new()
@@ -272,8 +322,8 @@ fn query_local_llm_json(
     temperature: f32,
     images_b64: &[String],
 ) -> Option<String> {
-    let base = endpoint.trim().trim_end_matches('/');
-    if base.is_empty() || model.trim().is_empty() {
+    let base = validate_local_llm_endpoint(endpoint).ok()?;
+    if model.trim().is_empty() {
         return None;
     }
 
@@ -358,8 +408,8 @@ fn query_local_llm_chat(
     temperature: f32,
     json_mode: bool,
 ) -> Option<String> {
-    let base = endpoint.trim().trim_end_matches('/');
-    if base.is_empty() || model.trim().is_empty() {
+    let base = validate_local_llm_endpoint(endpoint).ok()?;
+    if model.trim().is_empty() {
         return None;
     }
 
@@ -1861,5 +1911,16 @@ mod tests {
         assert!(is_vision_capable_model("gemma3:4b"));
         assert!(is_vision_capable_model("qwen2.5vl:7b"));
         assert!(!is_vision_capable_model("qwen2.5:7b"));
+    }
+
+    #[test]
+    fn llm_endpoint_validator_blocks_public_and_metadata_hosts() {
+        assert!(validate_local_llm_endpoint("http://127.0.0.1:11434").is_ok());
+        assert!(validate_local_llm_endpoint("http://localhost:1234").is_ok());
+        assert!(validate_local_llm_endpoint("http://[::1]:11434").is_ok());
+        assert!(validate_local_llm_endpoint("http://192.168.1.50:11434").is_ok());
+        assert!(validate_local_llm_endpoint("https://evil.example.com").is_err());
+        assert!(validate_local_llm_endpoint("http://169.254.169.254/latest").is_err());
+        assert!(validate_local_llm_endpoint("file:///etc/passwd").is_err());
     }
 }

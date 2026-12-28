@@ -11,21 +11,36 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 pub fn sanitize_segment(input: &str, fallback: &str) -> String {
+    if input.contains("..") {
+        return fallback.to_string();
+    }
     let cleaned: String = input
         .trim()
         .chars()
+        .filter(|c| !c.is_control())
         .map(|c| match c {
             '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
             ' ' => '_',
             _ => c,
         })
         .collect();
-    let trimmed = cleaned.trim_matches('_').to_string();
-    if trimmed.is_empty() {
-        fallback.to_string()
-    } else {
-        trimmed
+    // Strip leading/trailing underscores and trailing dots/spaces (Windows path quirk)
+    let trimmed = cleaned.trim_matches(|c| c == '_' || c == '.').to_string();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return fallback.to_string();
     }
+    // Guard Windows reserved device names (CON, PRN, AUX, NUL, COM1..9, LPT1..9)
+    let upper = trimmed.to_ascii_uppercase();
+    let is_reserved = matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    );
+    if is_reserved {
+        return format!("{}_folder", trimmed);
+    }
+    trimmed
 }
 
 fn fps_folder(fps: f64) -> &'static str {
@@ -552,17 +567,29 @@ pub fn undo_last_batch(db: &Database) -> Result<usize, String> {
 }
 
 /// Safely removes ONLY empty subdirectories under `root_path` (bottom-up).
-/// Never removes files and never removes `root_path` itself.
+/// Never removes files, never removes `root_path` itself, rejects drive roots / OS dirs, and never follows symlinks.
 pub fn cleanup_empty_folders(root_path: &Path) -> Result<CleanupEmptyResult, String> {
     if !root_path.exists() || !root_path.is_dir() {
         return Err(format!("Folder does not exist: {}", root_path.display()));
     }
 
+    let comp_count = root_path.components().count();
+    if comp_count <= 2 {
+        return Err("Refusing to run empty-folder cleanup directly on a drive root. Pick a project or media folder instead.".to_string());
+    }
+    let lower_str = root_path.to_string_lossy().to_lowercase();
+    for protected in ["\\windows", "\\program files", "\\programdata", "\\system32"] {
+        if lower_str.ends_with(protected) || lower_str.contains(&format!("{}\\", protected)) {
+            return Err("Refusing to clean empty folders inside a protected OS directory.".to_string());
+        }
+    }
+
     let mut dirs: Vec<PathBuf> = WalkDir::new(root_path)
+        .follow_links(false)
         .contents_first(true)
         .into_iter()
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_dir() && e.path() != root_path)
+        .filter(|e| e.file_type().is_dir() && !e.path_is_symlink() && e.path() != root_path)
         .map(|e| e.path().to_path_buf())
         .collect();
 
@@ -890,5 +917,16 @@ mod tests {
         assert_eq!(dups.len(), 2);
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sanitize_segment_blocks_path_traversal_and_reserved_names() {
+        assert_eq!(sanitize_segment("..", "Fallback"), "Fallback");
+        assert_eq!(sanitize_segment("../../etc", "Fallback"), "Fallback");
+        assert_eq!(sanitize_segment("...", "Fallback"), "Fallback");
+        assert_eq!(sanitize_segment("CON", "Fallback"), "CON_folder");
+        assert_eq!(sanitize_segment("nul", "Fallback"), "nul_folder");
+        assert_eq!(sanitize_segment("Phitopolis Year End.", "Fallback"), "Phitopolis_Year_End");
+        assert!(cleanup_empty_folders(Path::new("C:\\")).is_err());
     }
 }

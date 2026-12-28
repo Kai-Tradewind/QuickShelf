@@ -52,7 +52,7 @@ pub fn new_hidden_command(program: &str) -> Command {
 }
 
 pub fn resolve_binary(configured: &str, name: &str) -> String {
-    if !configured.trim().is_empty() && Path::new(configured.trim()).exists() {
+    if !configured.trim().is_empty() && Path::new(configured.trim()).is_file() {
         return configured.trim().to_string();
     }
 
@@ -462,7 +462,30 @@ fn parse_fraction(s: &str) -> f64 {
 }
 
 fn escape_ffmpeg_filter_path(p: &str) -> String {
-    p.replace('\\', "/").replace(':', "\\:")
+    let mut out = String::with_capacity(p.len() + 8);
+    for ch in p.replace('\\', "/").chars() {
+        match ch {
+            ':' | '\'' | ',' | '[' | ']' | ';' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn is_valid_lut_file(path_str: &str) -> bool {
+    let trimmed = path_str.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let p = Path::new(trimmed);
+    p.is_file()
+        && p.extension()
+            .and_then(|s| s.to_str())
+            .map(|e| e.eq_ignore_ascii_case("cube"))
+            .unwrap_or(false)
 }
 
 /// Measures mean audio loudness (in dB, e.g. -22.0 for speech, -65.0 for silence)
@@ -570,7 +593,7 @@ pub fn generate_filmstrip(
         "scale=320:180:force_original_aspect_ratio=increase,crop=320:180".to_string(),
     ];
     if settings.apply_clog3_preview {
-        if !settings.lut_path.trim().is_empty() && Path::new(settings.lut_path.trim()).exists() {
+        if is_valid_lut_file(&settings.lut_path) {
             let escaped = escape_ffmpeg_filter_path(settings.lut_path.trim());
             vf_parts.push(format!("lut3d=file='{}'", escaped));
         } else {
@@ -681,7 +704,7 @@ pub fn generate_video_proxy(
             .to_string(),
     ];
     if settings.apply_clog3_preview {
-        if !settings.lut_path.trim().is_empty() && Path::new(settings.lut_path.trim()).exists() {
+        if is_valid_lut_file(&settings.lut_path) {
             let escaped = escape_ffmpeg_filter_path(settings.lut_path.trim());
             vf_parts.push(format!("lut3d=file='{}'", escaped));
         } else {
@@ -906,8 +929,13 @@ pub fn compute_audio_waveform_and_bpm(pcm_48k: &[f32], duration_sec: f64) -> (Ve
 }
 
 /// Extracts searchable plain text from client briefs, scripts, and shot lists (.txt, .md, .docx, .pdf).
-/// Capped to 8,000 characters so SQLite stays fast and lightweight.
+/// Capped to 8,000 characters and skips files > 25 MB / caps decompression to 256 KB to prevent RAM spikes.
 pub fn extract_document_text(path: &Path) -> String {
+    const MAX_DOC_FILE_BYTES: u64 = 25 * 1024 * 1024;
+    if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > MAX_DOC_FILE_BYTES {
+        return String::new();
+    }
+
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
@@ -974,7 +1002,7 @@ fn extract_docx_text(path: &Path) -> String {
                 } else {
                     &bytes[data_start..]
                 };
-                let mut decoder = DeflateDecoder::new(slice);
+                let mut decoder = DeflateDecoder::new(slice).take(256 * 1024);
                 let mut out = Vec::new();
                 let _ = decoder.read_to_end(&mut out);
                 out
@@ -1036,7 +1064,7 @@ fn extract_pdf_text(path: &Path) -> String {
         }
         if let Some(end_rel) = bytes[s_start..].windows(9).position(|w| w == b"endstream") {
             let chunk = &bytes[s_start..s_start + end_rel];
-            let mut dec = ZlibDecoder::new(chunk);
+            let mut dec = ZlibDecoder::new(chunk).take(256 * 1024);
             let mut inflated = Vec::new();
             if dec.read_to_end(&mut inflated).is_ok() && !inflated.is_empty() {
                 extract_pdf_literals(&inflated, &mut collected);

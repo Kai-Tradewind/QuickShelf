@@ -490,10 +490,15 @@ export function App() {
         setStagedClips((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
         setLibraryClips((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       } catch (e) {
-        const msg = `AI error on ${clip.originalFilename}: ${String(e)}`;
+        const rawErr = String(e);
+        const msg = `AI error on ${clip.originalFilename}: ${rawErr}`;
         setAiError(msg);
-        notify(msg);
-        break;
+        const isFatalEngineError =
+          /not downloaded|ONNX Runtime|NPU worker|not found|not loaded/i.test(rawErr);
+        if (isFatalEngineError) {
+          notify(msg);
+          break;
+        }
       }
       completed += 1;
       setAnalyzingProgress({ done: completed, total: targets.length });

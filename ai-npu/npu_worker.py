@@ -27,10 +27,11 @@ def l2_normalize(v: np.ndarray) -> np.ndarray:
 def detect_npu_type() -> str:
     try:
         out = subprocess.check_output(
-            "pnputil /enum-devices /bus PCI /deviceids",
-            shell=True,
+            ["pnputil", "/enum-devices", "/bus", "PCI", "/deviceids"],
+            shell=False,
             stderr=subprocess.DEVNULL,
             text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except Exception:
         return "PHX/HPT"

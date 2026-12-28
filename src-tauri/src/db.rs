@@ -494,7 +494,10 @@ impl Database {
     pub fn relink_drive_prefix(&self, old_prefix: &str, new_prefix: &str) -> Result<usize> {
         let old_norm = old_prefix.trim().trim_end_matches(&['\\', '/'][..]);
         let new_norm = new_prefix.trim().trim_end_matches(&['\\', '/'][..]);
-        if old_norm.is_empty() || new_norm.is_empty() {
+        if old_norm.is_empty()
+            || new_norm.is_empty()
+            || old_norm.eq_ignore_ascii_case(new_norm)
+        {
             return Ok(0);
         }
         let old_lower = old_norm.to_lowercase();

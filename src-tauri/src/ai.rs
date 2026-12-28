@@ -226,10 +226,14 @@ impl AiEngine {
         if self.ai_device != ai_device || self.ryzen_ai_python != ryzen_ai_python {
             self.ai_device = ai_device.to_string();
             self.ryzen_ai_python = ryzen_ai_python.to_string();
-            // Reset loaded sessions so the new compute device takes effect immediately
+            // Reset loaded sessions AND cached prompt embeddings so switching between 512d ViT and 1024d RN50 is always consistent
             self.vision_session = None;
             self.text_session = None;
             self.vitisai_worker = None;
+            self.scene_embeddings.clear();
+            self.aroll_embeddings.clear();
+            self.broll_embeddings.clear();
+            self.dud_embeddings.clear();
             self.provider_label = "Not loaded".to_string();
         }
     }
@@ -251,7 +255,7 @@ impl AiEngine {
     }
 
     pub fn detect_ryzen_ai_python(&self) -> Option<String> {
-        if !self.ryzen_ai_python.trim().is_empty() && Path::new(self.ryzen_ai_python.trim()).exists()
+        if !self.ryzen_ai_python.trim().is_empty() && Path::new(self.ryzen_ai_python.trim()).is_file()
         {
             return Some(self.ryzen_ai_python.trim().to_string());
         }
@@ -535,14 +539,24 @@ impl AiEngine {
         let metrics = compute_filmstrip_metrics(filmstrip_path).unwrap_or_default();
 
         let clip_emb = if self.ai_device == "npu_vitisai" {
-            let worker = self
-                .vitisai_worker
-                .as_mut()
-                .ok_or_else(|| "VitisAI NPU worker not running".to_string())?;
-            let resp = worker.request(serde_json::json!({
-                "cmd": "embed_filmstrip",
-                "path": filmstrip_path.to_string_lossy().to_string(),
-            }))?;
+            let resp_res = {
+                let worker = self
+                    .vitisai_worker
+                    .as_mut()
+                    .ok_or_else(|| "VitisAI NPU worker not running".to_string())?;
+                worker.request(serde_json::json!({
+                    "cmd": "embed_filmstrip",
+                    "path": filmstrip_path.to_string_lossy().to_string(),
+                }))
+            };
+            let resp = match resp_res {
+                Ok(v) => v,
+                Err(e) => {
+                    // Drop broken/exited worker so the next clip cleanly respawns it
+                    self.vitisai_worker = None;
+                    return Err(e);
+                }
+            };
             let arr = resp
                 .get("embedding")
                 .and_then(|v| v.as_array())
@@ -766,7 +780,7 @@ fn build_session(
     }
 }
 
-fn download_if_missing(url: &str, dest: &Path) -> Result<(), String> {
+pub fn download_if_missing(url: &str, dest: &Path) -> Result<(), String> {
     if dest.exists() {
         return Ok(());
     }
@@ -775,9 +789,33 @@ fn download_if_missing(url: &str, dest: &Path) -> Result<(), String> {
         .call()
         .map_err(|e| format!("Download failed for {}: {}", url, e))?;
     let mut reader = resp.into_reader();
-    let mut file = File::create(&tmp).map_err(|e| e.to_string())?;
-    io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
+    let copy_res: Result<u64, String> = (|| {
+        let mut file = File::create(&tmp).map_err(|e| e.to_string())?;
+        io::copy(&mut reader, &mut file).map_err(|e| e.to_string())
+    })();
+    let bytes_written = match copy_res {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("Write failed for {}: {}", url, e));
+        }
+    };
+    let min_bytes: u64 = if dest.extension().and_then(|s| s.to_str()) == Some("onnx") {
+        100 * 1024
+    } else {
+        1024
+    };
+    if bytes_written < min_bytes {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!(
+            "Downloaded file for {} was unexpectedly small ({} bytes); aborted safely.",
+            url, bytes_written
+        ));
+    }
+    std::fs::rename(&tmp, dest).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })?;
     Ok(())
 }
 
@@ -1018,5 +1056,12 @@ mod tests {
             },
         );
         assert_eq!(role, "Dud");
+    }
+
+    #[test]
+    fn shared_ort_env_is_reusable_across_engines() {
+        let env1 = shared_ort_env().expect("first ORT init should succeed");
+        let env2 = shared_ort_env().expect("second ORT init should reuse singleton without error");
+        let _ = (env1, env2);
     }
 }

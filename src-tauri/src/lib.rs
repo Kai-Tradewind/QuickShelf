@@ -23,7 +23,7 @@ use models::{
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::State;
+use tauri::{Manager, State};
 use whisper_ai::WhisperEngine;
 
 struct AppState {
@@ -989,17 +989,32 @@ async fn export_resolve_fcpxml(
 
 #[tauri::command]
 fn reveal_in_explorer(path: String) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("File path is empty.".to_string());
+    }
+    let p = Path::new(trimmed);
+    if !p.exists() {
+        return Err(format!("File or folder no longer exists: {}", trimmed));
+    }
+    let canonical = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    // Strip Windows extended-length prefix \\?\ so explorer.exe selects the file cleanly
+    let clean_path = canonical
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_string();
+
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("explorer")
-            .arg(format!("/select,{}", path))
+            .arg(format!("/select,{}", clean_path))
             .spawn()
             .map_err(|e| e.to_string())?;
         Ok(())
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = path;
+        let _ = clean_path;
         Err("Reveal in Explorer is currently implemented for Windows.".to_string())
     }
 }
@@ -1017,27 +1032,39 @@ pub fn run() {
     let db = Database::open(&db_path).expect("Failed to open local SQLite database");
     let initial_settings = db.get_settings().unwrap_or_default();
 
-    let worker_script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let dev_worker_script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .map(|p| p.join("ai-npu").join("npu_worker.py"))
         .unwrap_or_else(|| PathBuf::from("ai-npu/npu_worker.py"));
 
-    let mut ai = AiEngine::new(models_dir, worker_script);
-    ai.set_device_config(
-        &initial_settings.ai_device,
-        &initial_settings.ryzen_ai_python,
-    );
-    let audio_ai = AudioAiEngine::new(clap_dir);
-    let whisper = WhisperEngine::new(whisper_dir);
-
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState {
-            db: Arc::new(Mutex::new(db)),
-            ai: Arc::new(Mutex::new(ai)),
-            audio_ai: Arc::new(Mutex::new(audio_ai)),
-            whisper: Arc::new(Mutex::new(whisper)),
-            cache_dir,
+        .setup(move |app| {
+            // Prefer bundled resource path in installed builds; fallback to dev workspace script
+            let worker_script = app
+                .path()
+                .resource_dir()
+                .ok()
+                .map(|r| r.join("ai-npu").join("npu_worker.py"))
+                .filter(|p| p.is_file())
+                .unwrap_or(dev_worker_script);
+
+            let mut ai = AiEngine::new(models_dir, worker_script);
+            ai.set_device_config(
+                &initial_settings.ai_device,
+                &initial_settings.ryzen_ai_python,
+            );
+            let audio_ai = AudioAiEngine::new(clap_dir);
+            let whisper = WhisperEngine::new(whisper_dir);
+
+            app.manage(AppState {
+                db: Arc::new(Mutex::new(db)),
+                ai: Arc::new(Mutex::new(ai)),
+                audio_ai: Arc::new(Mutex::new(audio_ai)),
+                whisper: Arc::new(Mutex::new(whisper)),
+                cache_dir,
+            });
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_toolchain_status,
