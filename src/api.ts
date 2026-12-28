@@ -4,6 +4,8 @@ import type {
   AppSettings,
   AudioMatchRequest,
   AudioMatchResponse,
+  BrainstormChatRequest,
+  BrainstormChatResponse,
   BrainstormRequest,
   BrainstormResponse,
   CleanupEmptyResult,
@@ -15,6 +17,7 @@ import type {
   LibraryQuery,
   LocalLlmStatus,
   MoveBatchSummary,
+  OllamaPullResult,
   QuickstartRequest,
   QuickstartResult,
   RemovableDriveInfo,
@@ -60,6 +63,10 @@ export const api = {
   transcribeClip: (clipId: string) => invoke<ClipRecord>("transcribe_clip", { clipId }),
   analyzeClip: (clipId: string) => invoke<ClipRecord>("analyze_clip", { clipId }),
   probeLocalLlm: () => invoke<LocalLlmStatus>("probe_local_llm"),
+  pullOllamaModel: (modelName: string) =>
+    invoke<OllamaPullResult>("pull_ollama_model", { modelName }),
+  chatBrainstorm: (req: BrainstormChatRequest) =>
+    invoke<BrainstormChatResponse>("chat_brainstorm", { req }),
   matchAudioForVibe: (req: AudioMatchRequest) =>
     invoke<AudioMatchResponse>("match_audio_for_vibe", { req }),
   generateEditBlueprint: (req: BrainstormRequest) =>

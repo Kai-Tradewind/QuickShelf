@@ -55,17 +55,22 @@ export function MoveHistoryModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-6">
-      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-4">
-          <div className="flex items-center gap-2">
-            <History className="h-4 w-4 text-zinc-400" />
-            <h2 className="text-sm font-medium text-zinc-100">Move History &amp; Multi-Step Undo</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
+      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <History className="h-4 w-4 text-crimson" />
+            <div>
+              <span className="block font-mono text-[10px] text-ash">Safety Journal</span>
+              <h2 className="font-display text-2xl leading-none text-bone">
+                Move History &amp; Multi-Step Undo
+              </h2>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            className="rounded-[3px] p-1 text-stone hover:bg-raised hover:text-bone transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
@@ -167,19 +172,22 @@ export function DuplicatesModal({
   }, [clipIds]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-6">
-      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-4">
-          <div className="flex items-center gap-2">
-            <CopyCheck className="h-4 w-4 text-zinc-400" />
-            <h2 className="text-sm font-medium text-zinc-100">
-              Duplicate &amp; Near-Duplicate Takes
-            </h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
+      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <CopyCheck className="h-4 w-4 text-crimson" />
+            <div>
+              <span className="block font-mono text-[10px] text-ash">Exact Size &amp; CLIP Similarity</span>
+              <h2 className="font-display text-2xl leading-none text-bone">
+                Duplicate &amp; Near-Duplicate Takes
+              </h2>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            className="rounded-[3px] p-1 text-stone hover:bg-raised hover:text-bone transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
@@ -296,17 +304,22 @@ export function DriveRelinkModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-6">
-      <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-4">
-          <div className="flex items-center gap-2">
-            <HardDrive className="h-4 w-4 text-zinc-400" />
-            <h2 className="text-sm font-medium text-zinc-100">Relink External Drive Letter</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
+      <div className="w-full max-w-md rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <HardDrive className="h-4 w-4 text-crimson" />
+            <div>
+              <span className="block font-mono text-[10px] text-ash">External Storage Utility</span>
+              <h2 className="font-display text-2xl leading-none text-bone">
+                Relink External Drive Letter
+              </h2>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            className="rounded-[3px] p-1 text-stone hover:bg-raised hover:text-bone transition-colors"
           >
             <X className="h-4 w-4" />
           </button>

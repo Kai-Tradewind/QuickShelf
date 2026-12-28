@@ -71,17 +71,22 @@ export function ResolveExportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-6">
-      <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-4">
-          <div className="flex items-center gap-2">
-            <Clapperboard className="h-4 w-4 text-zinc-400" />
-            <h2 className="text-sm font-medium text-zinc-100">Export to DaVinci Resolve</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
+      <div className="w-full max-w-md rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <Clapperboard className="h-4 w-4 text-crimson" />
+            <div>
+              <span className="block font-mono text-[10px] text-ash">FCPXML v1.10 · Original Media</span>
+              <h2 className="font-display text-2xl leading-none text-bone">
+                Export to DaVinci Resolve
+              </h2>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            className="rounded-[3px] p-1 text-stone hover:bg-raised hover:text-bone transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
@@ -208,11 +213,11 @@ export function ResolveExportModal({
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-zinc-800/80 px-5 py-3.5">
+        <div className="flex justify-end gap-2 border-t border-[rgba(239,238,232,0.10)] bg-obsidian px-5 py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-zinc-800 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-900"
+            className="rounded-[3px] border border-[rgba(239,238,232,0.14)] px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
           >
             {result ? "Done" : "Cancel"}
           </button>
@@ -221,10 +226,10 @@ export function ResolveExportModal({
               type="button"
               disabled={exporting || videoCount + audioCount === 0}
               onClick={handleExport}
-              className="flex items-center gap-1.5 rounded-md bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
+              className="flex items-center gap-1.5 rounded-[3px] bg-crimson px-4 py-1.5 text-xs font-medium text-bone hover:bg-crimson-hover disabled:opacity-40 transition-colors"
             >
               {exporting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {exporting ? "Exporting..." : "Save .fcpxml"}
+              {exporting ? "Exporting" : "Save .fcpxml"}
             </button>
           )}
         </div>

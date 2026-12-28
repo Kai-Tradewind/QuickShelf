@@ -779,108 +779,161 @@ export function App() {
     lightboxIndex >= 0 ? activeList[lightboxIndex] : overrideLightboxClip;
 
   const gridColsClass = compactGrid
-    ? "grid-cols-3 gap-2.5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
-    : "grid-cols-2 gap-3.5 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
+    ? "grid-cols-3 gap-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+    : "grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
 
   const showInspector =
     (view === "stage" && stagedClips.length > 0) || (view === "library" && selectedClips.length > 0);
 
+  const stageUnanalyzedCount = useMemo(
+    () =>
+      stagedClips.filter((c) => {
+        if (c.mediaType === "video") return !c.aiAnalyzed;
+        if (c.mediaType === "audio") return !c.aiAnalyzed && c.waveformPeaks.length === 0;
+        if (c.mediaType === "doc") return !c.transcript;
+        return false;
+      }).length,
+    [stagedClips]
+  );
+
+  const stageReadyCount = useMemo(
+    () =>
+      stagedClips.filter(
+        (c) =>
+          c.bucket !== "inbox" ||
+          ((c.status === "reject" || c.aiRole === "Dud") && settings?.dudHandling !== "skip")
+      ).length,
+    [stagedClips, settings?.dudHandling]
+  );
+
+  const offlineLibraryCount = useMemo(
+    () => libraryClips.filter((c) => c.isOffline).length,
+    [libraryClips]
+  );
+
+  const hasActiveLibraryFilters =
+    filterMediaType !== "all" ||
+    filterBucket !== "all" ||
+    filterRole !== "all" ||
+    filterOrientation !== "all" ||
+    filterFps !== "all" ||
+    filterBpm !== "all" ||
+    filterMinRating > 0 ||
+    searchText.trim().length > 0;
+
+  const resetLibraryFilters = () => {
+    setSearchText("");
+    setFilterMediaType("all");
+    setFilterBucket("all");
+    setFilterRole("all");
+    setFilterOrientation("all");
+    setFilterFps("all");
+    setFilterBpm("all");
+    setFilterMinRating(0);
+  };
+
   return (
-    <div className="flex h-screen w-screen flex-col bg-zinc-950 text-zinc-100">
-      {/* Minimal Top Bar */}
-      <header className="flex h-13 shrink-0 items-center justify-between border-b border-zinc-800/80 px-5">
-        <div className="flex items-center gap-4">
-          <span className="text-xs font-semibold tracking-tight text-zinc-100">QuickShelf</span>
-          <div className="flex items-center gap-1 rounded-lg bg-zinc-900/80 p-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setView("stage");
-                setSelectedIds(new Set());
-              }}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                view === "stage" ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
+    <div className="flex h-screen w-screen flex-col bg-obsidian text-bone">
+      {/* Darkroom Monograph Top Navigation */}
+      <header className="flex h-13 shrink-0 items-center justify-between border-b border-[rgba(239,238,232,0.11)] bg-obsidian px-5">
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                toolchain?.ffmpegFound ? "bg-crimson" : "bg-gold"
               }`}
-            >
-              Stage
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setView("library");
-                setSelectedIds(new Set());
-              }}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                view === "library"
-                  ? "bg-zinc-800 text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              Library
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("studio")}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                view === "studio"
-                  ? "bg-zinc-800 text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Wand2 className="h-3 w-3" />
-              Studio
-            </button>
+              title={toolchain?.ffmpegFound ? "FFmpeg toolchain ready" : "FFmpeg not detected"}
+            />
+            <span className="text-sm font-medium tracking-tight text-bone">QuickShelf</span>
           </div>
+
+          <nav className="flex items-center gap-5" aria-label="Workspace Views">
+            {(
+              [
+                ["stage", "01", "Stage", "Ingest, preview, and sort folders"],
+                ["library", "02", "Library", "Search indexed footage, audio, and briefs"],
+                ["studio", "03", "Studio", "Local AI audio matcher and edit blueprints"],
+              ] as const
+            ).map(([key, num, label, tip]) => {
+              const active = view === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  title={tip}
+                  onClick={() => {
+                    setView(key);
+                    if (key !== "studio") setSelectedIds(new Set());
+                  }}
+                  className={`relative flex h-13 items-center gap-1.5 text-xs transition-colors ${
+                    active ? "text-bone font-medium" : "text-stone hover:text-bone"
+                  }`}
+                >
+                  <span className="font-mono text-[10px] text-ash">{num}</span>
+                  <span>{label}</span>
+                  {active && (
+                    <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-crimson" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
+        {/* Clearly Grouped & Labeled Utility Actions */}
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setShowQuickstart(true)}
-            className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-900"
-            title="Create Resolve project folders & safely copy from SD card"
+            className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-surface px-2.5 py-1.5 text-xs text-bone hover:border-[rgba(239,238,232,0.3)] transition-colors"
+            title="Create project folders and safely copy media from an SD card"
           >
-            <HardDrive className="h-3.5 w-3.5" />
-            Quickstart / SD
+            <HardDrive className="h-3.5 w-3.5 text-stone" />
+            SD Quickstart
           </button>
 
           {activeList.length > 0 && view !== "studio" && (
             <button
               type="button"
               onClick={() => setShowResolveExport(true)}
-              className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-900"
+              className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-surface px-2.5 py-1.5 text-xs text-bone hover:border-[rgba(239,238,232,0.3)] transition-colors"
               title="Export selected or visible clips as a DaVinci Resolve .fcpxml timeline"
             >
-              <Clapperboard className="h-3.5 w-3.5" />
+              <Clapperboard className="h-3.5 w-3.5 text-stone" />
               Export Resolve
             </button>
           )}
 
+          <span className="mx-1 h-4 w-px bg-[rgba(239,238,232,0.12)]" />
+
           <button
             type="button"
             onClick={() => setShowDuplicates(true)}
-            className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-            title="Find duplicate files & near-identical visual takes"
+            className="flex items-center gap-1.5 rounded-[3px] px-2 py-1.5 text-xs text-stone hover:bg-surface hover:text-bone transition-colors"
+            title="Find exact duplicates and near-identical visual takes"
           >
             <CopyCheck className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Duplicates</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowHistory(true)}
-            className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-            title="Move History & Multi-Step Undo"
+            className="flex items-center gap-1.5 rounded-[3px] px-2 py-1.5 text-xs text-stone hover:bg-surface hover:text-bone transition-colors"
+            title="Inspect past organization batches and undo safely"
           >
             <History className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">History</span>
           </button>
 
           {lastBatch && (
             <button
               type="button"
               onClick={handleUndo}
-              className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-900"
+              className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] px-2.5 py-1.5 font-mono text-[11px] text-bone hover:bg-surface transition-colors tabular"
+              title="Revert the most recent file move batch"
             >
-              <Undo2 className="h-3.5 w-3.5" />
+              <Undo2 className="h-3.5 w-3.5 text-stone" />
               Undo ({lastBatch.movedCount})
             </button>
           )}
@@ -888,29 +941,25 @@ export function App() {
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            className="flex items-center gap-2 rounded-md border border-zinc-800/80 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-900"
-            title="Settings"
+            className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] px-2.5 py-1.5 text-xs text-stone hover:border-[rgba(239,238,232,0.28)] hover:text-bone transition-colors"
+            title="Folder templates, C-Log3 LUT, Local AI, and Ollama settings"
           >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                toolchain?.ffmpegFound ? "bg-emerald-400" : "bg-amber-400"
-              }`}
-            />
             <Settings className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Settings</span>
           </button>
         </div>
       </header>
 
-      {/* Persistent AI error banner */}
+      {/* Persistent AI Notice Banner */}
       {aiError && (
-        <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-950/40 px-5 py-2 text-xs text-amber-200">
+        <div className="flex items-center justify-between gap-3 border-b border-crimson/35 bg-crimson/10 px-5 py-2 text-xs text-bone">
           <span className="truncate" title={aiError}>
             {aiError}
           </span>
           <button
             type="button"
             onClick={() => setAiError(null)}
-            className="shrink-0 rounded px-2 py-0.5 text-[11px] text-amber-300 hover:bg-amber-900/50"
+            className="shrink-0 rounded-[2px] border border-crimson/40 px-2 py-0.5 text-[11px] text-bone hover:bg-crimson/20"
           >
             Dismiss
           </button>
@@ -922,57 +971,101 @@ export function App() {
         {view === "stage" ? (
           <main className="flex flex-1 flex-col overflow-hidden">
             {stagedClips.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-                <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-4 text-zinc-400">
-                  <FolderPlus className="h-6 w-6" />
-                </div>
-                <div className="space-y-1">
-                  <h1 className="text-sm font-medium text-zinc-100">Stage Footage or Project Assets</h1>
-                  <p className="max-w-sm text-xs text-zinc-500">
-                    Scan Canon 10-bit H.265 clips, music, SFX, LUTs &amp; graphics—or quickstart a
-                    new Resolve project straight off an SD card.
+              <div className="flex flex-1 flex-col items-center justify-center gap-8 p-8 text-center">
+                <div className="space-y-2 max-w-lg">
+                  <span className="font-mono text-[10px] text-ash">
+                    01 · Non-Destructive Ingest &amp; Organization
+                  </span>
+                  <h1 className="font-display text-3xl text-bone">
+                    Stage footage or project assets
+                  </h1>
+                  <p className="text-xs text-stone leading-relaxed">
+                    Scan Canon 10-bit H.265 C-Log3 clips, audio, LUTs, graphics, and client briefs.
+                    Original camera filenames stay untouched for DaVinci Resolve relinking.
                   </p>
                 </div>
-                <div className="flex items-center gap-2.5">
+
+                <div className="flex items-center gap-3">
                   <button
                     type="button"
                     disabled={scanning}
                     onClick={handlePickSourceFolder}
-                    className="rounded-md bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
+                    className="flex items-center gap-2 rounded-[3px] bg-bone px-4 py-2 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-40 transition-colors"
                   >
-                    {scanning ? "Scanning..." : "Select Folder"}
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    {scanning ? "Scanning Folder" : "Select Source Folder"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowQuickstart(true)}
-                    className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-3.5 py-2 text-xs text-zinc-300 hover:bg-zinc-900"
+                    className="flex items-center gap-2 rounded-[3px] border border-[rgba(239,238,232,0.16)] bg-surface px-4 py-2 text-xs text-bone hover:border-[rgba(239,238,232,0.32)] transition-colors"
                   >
-                    <HardDrive className="h-3.5 w-3.5" />
-                    Quickstart / SD Import
+                    <HardDrive className="h-3.5 w-3.5 text-stone" />
+                    Quickstart / SD Offload
                   </button>
+                </div>
+
+                <div className="grid max-w-2xl grid-cols-1 gap-3 pt-2 text-left sm:grid-cols-3">
+                  {[
+                    [
+                      "01",
+                      "Stage or Offload",
+                      "Open any messy folder or copy + byte-verify straight off a camera card.",
+                    ],
+                    [
+                      "02",
+                      "AI Assist & Classify",
+                      "Local CLIP, CLAP & Whisper tag A-Roll, B-Roll, Audio & Duds. Override anytime.",
+                    ],
+                    [
+                      "03",
+                      "Preview & Safe Move",
+                      "Verify the exact project-first folder tree before moving with full Undo history.",
+                    ],
+                  ].map(([num, title, desc]) => (
+                    <div
+                      key={num}
+                      className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-surface p-3.5 space-y-1"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[10px] text-crimson">{num}</span>
+                        <span className="text-xs font-medium text-bone">{title}</span>
+                      </div>
+                      <p className="text-[11px] text-stone leading-relaxed">{desc}</p>
+                    </div>
+                  ))}
                 </div>
               </div>
             ) : (
               <>
-                {/* Top Folder & AI Toolbar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/60 px-5 py-2.5 text-xs">
-                  <div className="flex items-center gap-3 min-w-0">
+                {/* Top Folder & AI Assist Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(239,238,232,0.10)] bg-surface px-5 py-2.5 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <button
                       type="button"
                       onClick={handlePickSourceFolder}
-                      className="shrink-0 rounded border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900"
+                      className="shrink-0 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-obsidian px-2.5 py-1 text-bone hover:border-[rgba(239,238,232,0.3)] transition-colors"
                     >
                       Change Folder
                     </button>
-                    <span className="truncate font-mono text-[11px] text-zinc-500 max-w-md">
+                    <button
+                      type="button"
+                      onClick={handleCleanupEmptyFolders}
+                      title="Safely remove empty subdirectories left behind after moving files"
+                      className="flex shrink-0 items-center gap-1 rounded-[3px] border border-[rgba(239,238,232,0.12)] px-2 py-1 text-stone hover:border-[rgba(239,238,232,0.26)] hover:text-bone transition-colors"
+                    >
+                      <FolderMinus className="h-3.5 w-3.5" />
+                      Clean Empty
+                    </button>
+                    <span className="truncate font-mono text-[11px] text-ash max-w-md" title={sourceFolder}>
                       {sourceFolder}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2.5 shrink-0 text-zinc-400">
+                  <div className="flex items-center gap-2.5 shrink-0">
                     {analyzingProgress ? (
-                      <div className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-zinc-200">
-                        <Sparkles className="h-3 w-3 animate-pulse" />
+                      <div className="flex items-center gap-2 rounded-[3px] border border-crimson/50 bg-crimson/10 px-2.5 py-1 font-mono text-[11px] text-bone tabular">
+                        <Sparkles className="h-3 w-3 text-crimson" />
                         <span>
                           {analyzingProgress.done}/{analyzingProgress.total}
                         </span>
@@ -981,8 +1074,8 @@ export function App() {
                           onClick={() => {
                             abortAnalysisRef.current = true;
                           }}
-                          title="Pause AI Analysis"
-                          className="ml-1 rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                          title="Stop local AI analysis"
+                          className="rounded-[2px] p-0.5 text-stone hover:bg-raised hover:text-bone"
                         >
                           <Square className="h-2.5 w-2.5 fill-current" />
                         </button>
@@ -991,27 +1084,20 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => handleAnalyzeClips(stagedClips)}
-                        className="flex items-center gap-1.5 rounded border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900"
+                        title="Run local CLIP (video), CLAP + BPM (audio), and brief extraction"
+                        className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.16)] bg-raised px-2.5 py-1 text-bone hover:border-bone/40 transition-colors"
                       >
-                        <Sparkles className="h-3 w-3" />
-                        Analyze with AI
+                        <Sparkles className="h-3 w-3 text-crimson" />
+                        {stageUnanalyzedCount > 0
+                          ? `AI Analyze (${stageUnanalyzedCount})`
+                          : "Re-run AI Analysis"}
                       </button>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={handleCleanupEmptyFolders}
-                      title="Safely remove empty subdirectories in current folder"
-                      className="flex items-center gap-1 rounded border border-zinc-800 px-2 py-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-                    >
-                      <FolderMinus className="h-3.5 w-3.5" />
-                      Clean Empty
-                    </button>
 
                     <select
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as SortKey)}
-                      className="rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300 focus:outline-none"
+                      className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2 py-1 font-mono text-[11px] text-stone focus:outline-none"
                     >
                       <option value="filename">Sort: Filename</option>
                       <option value="date">Sort: Shoot Date</option>
@@ -1023,8 +1109,8 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => setCompactGrid((v) => !v)}
-                      title={compactGrid ? "Comfortable grid" : "Compact grid"}
-                      className="rounded border border-zinc-800 p-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                      title={compactGrid ? "Switch to standard grid" : "Switch to compact contact sheet"}
+                      className="rounded-[3px] border border-[rgba(239,238,232,0.12)] p-1 text-stone hover:border-[rgba(239,238,232,0.26)] hover:text-bone transition-colors"
                     >
                       {compactGrid ? (
                         <Grid2x2 className="h-3.5 w-3.5" />
@@ -1035,9 +1121,9 @@ export function App() {
                   </div>
                 </div>
 
-                {/* Triage Filter Pills */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-900 bg-zinc-950/60 px-5 py-2 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                {/* Stage Triage Tabs */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(239,238,232,0.08)] bg-obsidian px-5 py-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1">
                     {(
                       [
                         ["all", "All", stageCounts.all],
@@ -1054,22 +1140,23 @@ export function App() {
                         key={key}
                         type="button"
                         onClick={() => setStageTab(key)}
-                        className={`rounded-full px-2.5 py-0.5 transition-colors ${
+                        className={`rounded-[2px] px-2.5 py-1 transition-colors ${
                           stageTab === key
-                            ? "bg-zinc-100 text-zinc-950 font-medium"
-                            : "bg-zinc-900/80 text-zinc-400 hover:text-zinc-200"
+                            ? "bg-bone text-obsidian font-medium"
+                            : "text-stone hover:bg-surface hover:text-bone"
                         }`}
                       >
-                        {label} <span className="opacity-65">({count})</span>
+                        {label}{" "}
+                        <span className="font-mono text-[10px] opacity-70 tabular">{count}</span>
                       </button>
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-3 text-zinc-500">
+                  <div className="flex items-center gap-3 font-mono text-[10px] text-ash tabular">
                     <button
                       type="button"
                       onClick={() => setSelectedIds(new Set(visibleStageClips.map((c) => c.id)))}
-                      className="hover:text-zinc-300"
+                      className="hover:text-bone transition-colors"
                     >
                       Select Visible ({visibleStageClips.length})
                     </button>
@@ -1077,7 +1164,7 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => setSelectedIds(new Set())}
-                        className="hover:text-zinc-300"
+                        className="hover:text-bone transition-colors"
                       >
                         Clear ({selectedIds.size})
                       </button>
@@ -1088,7 +1175,7 @@ export function App() {
                 {/* Clip Grid */}
                 <div className="flex-1 overflow-y-auto p-5">
                   {visibleStageClips.length === 0 ? (
-                    <div className="flex h-full items-center justify-center text-xs text-zinc-500">
+                    <div className="flex h-full items-center justify-center text-xs text-ash">
                       No clips match this triage filter.
                     </div>
                   ) : (
@@ -1124,77 +1211,118 @@ export function App() {
             onNotify={notify}
           />
         ) : (
-          /* Library View */
+          /* Library View — Clean 2-Tier Search & Contextual Filters */
           <main className="flex flex-1 flex-col overflow-hidden">
-            <div className="flex flex-wrap items-center gap-2.5 border-b border-zinc-800/60 px-5 py-3 text-xs">
-              <div className="relative flex-1 min-w-56 max-w-md">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                <input
-                  type="text"
-                  value={searchText}
-                  onChange={(e) => setSearchText(e.target.value)}
-                  placeholder={
-                    semanticMode
-                      ? filterMediaType === "audio"
-                        ? 'Audio AI: "cinematic bass drop", "whoosh", "upbeat lo-fi"...'
-                        : 'AI Search (CLIP + CLAP): "golden hour portrait", "rain ambience"...'
-                      : "Search filename, project, tags, artist, date..."
-                  }
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-900 pl-8 pr-3 py-1.5 text-zinc-100 placeholder-zinc-500 focus:border-zinc-600 focus:outline-none"
-                />
+            {/* Row 1: Search & Mode */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(239,238,232,0.09)] bg-surface px-5 py-3 text-xs">
+              <div className="flex flex-1 flex-wrap items-center gap-2 min-w-64">
+                <div className="relative flex-1 min-w-56 max-w-md">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ash" />
+                  <input
+                    type="text"
+                    value={searchText}
+                    onChange={(e) => setSearchText(e.target.value)}
+                    placeholder={
+                      semanticMode
+                        ? filterMediaType === "audio"
+                          ? 'Describe sound: "cinematic bass drop", "whoosh", "upbeat lo-fi"'
+                          : 'Describe visual or sound: "golden hour portrait", "rain ambience"'
+                        : "Search filename, project, tags, spoken quote, brief, date"
+                    }
+                    className="w-full rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-obsidian pl-8 pr-3 py-1.5 text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
+                  />
+                </div>
+
+                {/* Explicit Search Mode Toggle */}
+                <div className="flex items-center rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSemanticMode(false)}
+                    className={`rounded-[2px] px-2.5 py-1 text-[11px] transition-colors ${
+                      !semanticMode
+                        ? "bg-raised text-bone font-medium"
+                        : "text-stone hover:text-bone"
+                    }`}
+                  >
+                    Keyword
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!aiStatus?.modelsReady && !aiStatus?.clapModelsReady) {
+                        setShowSettings(true);
+                        notify("Download CLIP or CLAP models in Settings to enable AI Semantic Search");
+                        return;
+                      }
+                      setSemanticMode(true);
+                    }}
+                    className={`flex items-center gap-1 rounded-[2px] px-2.5 py-1 text-[11px] transition-colors ${
+                      semanticMode
+                        ? "bg-bone text-obsidian font-medium"
+                        : "text-stone hover:text-bone"
+                    }`}
+                    title="Search footage visually (CLIP) and audio sonically (CLAP) in plain English"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    AI Semantic
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (!semanticMode && !aiStatus?.modelsReady && !aiStatus?.clapModelsReady) {
-                    setShowSettings(true);
-                    notify("Download CLIP or CLAP models in Settings to enable AI Search");
-                    return;
-                  }
-                  setSemanticMode((m) => !m);
-                }}
-                className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 transition-colors ${
-                  semanticMode
-                    ? "border-zinc-200 bg-zinc-100 text-zinc-950 font-medium"
-                    : "border-zinc-800 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-                }`}
-                title="Toggle local AI semantic search (CLIP for video, CLAP for audio)"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                AI Search
-              </button>
+              <div className="flex items-center gap-2.5 shrink-0">
+                {libraryClips.some((c) => !c.aiAnalyzed) && (
+                  <button
+                    type="button"
+                    disabled={analyzingProgress !== null}
+                    onClick={() => handleAnalyzeClips(libraryClips)}
+                    className="rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-raised px-2.5 py-1.5 text-bone hover:border-bone/35 disabled:opacity-50 transition-colors"
+                  >
+                    {analyzingProgress
+                      ? `Indexing ${analyzingProgress.done}/${analyzingProgress.total}`
+                      : "Index Unanalyzed"}
+                  </button>
+                )}
 
+                <button
+                  type="button"
+                  onClick={() => setShowDriveRelink(true)}
+                  title="Update database paths when Windows assigns a new external drive letter"
+                  className={`rounded-[3px] border px-2.5 py-1.5 transition-colors ${
+                    offlineLibraryCount > 0
+                      ? "border-crimson/50 bg-crimson/10 text-bone"
+                      : "border-[rgba(239,238,232,0.12)] text-stone hover:border-[rgba(239,238,232,0.26)] hover:text-bone"
+                  }`}
+                >
+                  {offlineLibraryCount > 0
+                    ? `Relink Drive (${offlineLibraryCount} offline)`
+                    : "Relink Drive"}
+                </button>
+
+                <span className="font-mono text-[11px] text-ash tabular">
+                  {libraryClips.length} item{libraryClips.length === 1 ? "" : "s"}
+                </span>
+              </div>
+            </div>
+
+            {/* Row 2: Contextual Filters */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-[rgba(239,238,232,0.08)] bg-obsidian px-5 py-2 text-[11px]">
               <select
                 value={filterMediaType}
                 onChange={(e) => setFilterMediaType(e.target.value)}
-                className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 focus:outline-none"
+                className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
               >
-                <option value="all">All Media</option>
-                <option value="video">Video</option>
-                <option value="audio">Audio (Music / SFX)</option>
-                <option value="other">Graphics / LUTs / Docs</option>
+                <option value="all">Media: All</option>
+                <option value="video">Media: Video</option>
+                <option value="audio">Media: Audio (Music / SFX)</option>
+                <option value="other">Media: Graphics / LUTs / Docs</option>
               </select>
-
-              {libraryClips.some((c) => !c.aiAnalyzed) && (
-                <button
-                  type="button"
-                  disabled={analyzingProgress !== null}
-                  onClick={() => handleAnalyzeClips(libraryClips)}
-                  className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2.5 py-1.5 text-zinc-300 hover:bg-zinc-900 disabled:opacity-50"
-                >
-                  {analyzingProgress
-                    ? `Indexing ${analyzingProgress.done}/${analyzingProgress.total}`
-                    : "Index Unanalyzed"}
-                </button>
-              )}
 
               <select
                 value={filterRole}
                 onChange={(e) => setFilterRole(e.target.value)}
-                className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 focus:outline-none"
+                className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
               >
-                <option value="all">All Roles</option>
+                <option value="all">Role: All</option>
                 <option value="A-Roll">A-Roll</option>
                 <option value="B-Roll">B-Roll</option>
                 <option value="SFX">SFX</option>
@@ -1207,82 +1335,85 @@ export function App() {
               <select
                 value={filterBucket}
                 onChange={(e) => setFilterBucket(e.target.value)}
-                className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 focus:outline-none"
+                className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
               >
-                <option value="all">All Buckets</option>
-                <option value="client">Client</option>
-                <option value="social">Social</option>
+                <option value="all">Bucket: All</option>
+                <option value="client">Client Projects</option>
+                <option value="social">Social Media</option>
                 <option value="assets">Assets Bank</option>
-                <option value="inbox">Unorganized</option>
+                <option value="inbox">Unassigned</option>
               </select>
 
-              <select
-                value={filterOrientation}
-                onChange={(e) => setFilterOrientation(e.target.value)}
-                className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 focus:outline-none"
-              >
-                <option value="all">All Aspects</option>
-                <option value="horizontal">16:9</option>
-                <option value="vertical">9:16</option>
-              </select>
+              {(filterMediaType === "all" || filterMediaType === "video") && (
+                <>
+                  <select
+                    value={filterOrientation}
+                    onChange={(e) => setFilterOrientation(e.target.value)}
+                    className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                  >
+                    <option value="all">Frame: All</option>
+                    <option value="horizontal">16:9 Landscape</option>
+                    <option value="vertical">9:16 Vertical</option>
+                  </select>
 
-              <select
-                value={filterFps}
-                onChange={(e) => setFilterFps(e.target.value)}
-                className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 focus:outline-none"
-              >
-                <option value="all">All FPS</option>
-                <option value="24">24p</option>
-                <option value="30">30p</option>
-                <option value="60+">60p+ Slow-Mo</option>
-              </select>
+                  <select
+                    value={filterFps}
+                    onChange={(e) => setFilterFps(e.target.value)}
+                    className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                  >
+                    <option value="all">FPS: All</option>
+                    <option value="24">24p Cinema</option>
+                    <option value="30">30p Standard</option>
+                    <option value="60+">60p+ Slow-Mo</option>
+                  </select>
+                </>
+              )}
 
-              <select
-                value={filterBpm}
-                onChange={(e) => setFilterBpm(e.target.value)}
-                className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 focus:outline-none"
-              >
-                <option value="all">Any BPM</option>
-                <option value="slow">&lt;95 Slow</option>
-                <option value="mid">95–120 Mid</option>
-                <option value="upbeat">120+ Upbeat</option>
-              </select>
+              {(filterMediaType === "all" || filterMediaType === "audio") && (
+                <select
+                  value={filterBpm}
+                  onChange={(e) => setFilterBpm(e.target.value)}
+                  className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                >
+                  <option value="all">Tempo: Any BPM</option>
+                  <option value="slow">&lt;95 Slow</option>
+                  <option value="mid">95–120 Mid</option>
+                  <option value="upbeat">120+ Upbeat</option>
+                </select>
+              )}
 
               <select
                 value={filterMinRating}
                 onChange={(e) => setFilterMinRating(Number(e.target.value))}
-                className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 focus:outline-none"
+                className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
               >
-                <option value={0}>Any ★</option>
+                <option value={0}>Selects: Any ★</option>
                 <option value={3}>3+ ★</option>
-                <option value={4}>4+ ★</option>
-                <option value={5}>5 ★</option>
+                <option value={4}>4+ ★ Hero Selects</option>
+                <option value={5}>5 ★ Top Picks</option>
               </select>
 
-              <button
-                type="button"
-                onClick={() => setShowDriveRelink(true)}
-                title="Relink moved external drive letters (e.g. F:\ → G:\)"
-                className="rounded-md border border-zinc-800 px-2 py-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-              >
-                Relink Drive
-              </button>
-
-              <span className="ml-auto text-zinc-500">
-                {libraryClips.length} clip{libraryClips.length === 1 ? "" : "s"}
-              </span>
+              {hasActiveLibraryFilters && (
+                <button
+                  type="button"
+                  onClick={resetLibraryFilters}
+                  className="ml-auto font-mono text-[10px] text-stone hover:text-bone transition-colors"
+                >
+                  Reset filters
+                </button>
+              )}
             </div>
 
             {semanticMode && aiStatus && aiStatus.mismatchedEmbeddings > 0 && (
-              <div className="flex items-center justify-between border-b border-amber-500/25 bg-amber-950/25 px-5 py-1.5 text-[11px] text-amber-200">
+              <div className="flex items-center justify-between border-b border-crimson/30 bg-crimson/10 px-5 py-1.5 text-[11px] text-bone">
                 <span>
                   {aiStatus.mismatchedEmbeddings} clip{aiStatus.mismatchedEmbeddings === 1 ? "" : "s"}{" "}
-                  were indexed with another AI model dimension and won&apos;t match {aiStatus.activeEmbeddingDim}d search.
+                  indexed with a different AI model dimension (expected {aiStatus.activeEmbeddingDim}d).
                 </span>
                 <button
                   type="button"
                   onClick={handleResetMismatchedAi}
-                  className="rounded border border-amber-500/40 px-2 py-0.5 hover:bg-amber-900/40"
+                  className="rounded-[2px] border border-crimson/50 px-2 py-0.5 hover:bg-crimson/20"
                 >
                   Reset for Re-index
                 </button>
@@ -1291,8 +1422,8 @@ export function App() {
 
             <div className="flex-1 overflow-y-auto p-5">
               {libraryClips.length === 0 ? (
-                <div className="flex h-full items-center justify-center text-xs text-zinc-500">
-                  No indexed clips match your filters yet.
+                <div className="flex h-full items-center justify-center text-xs text-ash">
+                  No indexed media matches your current filters.
                 </div>
               ) : (
                 <div className={`grid ${gridColsClass}`}>
@@ -1314,46 +1445,54 @@ export function App() {
           </main>
         )}
 
-        {/* Unified Minimal Right Inspector (works in both Stage and Library!) */}
+        {/* Classified Right Inspector — Clear Separation: Routing vs Selects vs AI Assist */}
         {showInspector && (
-          <aside className="flex w-76 shrink-0 flex-col border-l border-zinc-800/80 bg-zinc-950">
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-zinc-200">
-                  {selectedClips.length === 0
-                    ? "No selection"
-                    : selectedClips.length === 1
-                      ? primaryClip?.originalFilename
-                      : `${selectedClips.length} clips selected`}
-                </span>
-                {selectedClips.length > 0 && (
+          <aside className="flex w-80 shrink-0 flex-col border-l border-[rgba(239,238,232,0.11)] bg-surface">
+            <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
+              {/* Selection Header */}
+              <div className="flex items-center justify-between gap-2 border-b border-[rgba(239,238,232,0.08)] pb-3">
+                <div className="min-w-0">
+                  <span className="block font-mono text-[10px] text-ash">
+                    {selectedClips.length === 0
+                      ? "Inspector"
+                      : selectedClips.length === 1
+                        ? "Selected Asset"
+                        : "Batch Edit"}
+                  </span>
+                  <span className="block truncate font-medium text-bone">
+                    {selectedClips.length === 0
+                      ? "Click a clip to classify"
+                      : selectedClips.length === 1
+                        ? primaryClip?.originalFilename
+                        : `${selectedClips.length} clips selected`}
+                  </span>
+                </div>
+                {selectedClips.length > 0 && primaryClip && (
                   <div className="flex items-center gap-1 shrink-0">
-                    {primaryClip && (
-                      <button
-                        type="button"
-                        onClick={() => setLightboxClipId(primaryClip.id)}
-                        title="Play / Inspect (Space)"
-                        className="rounded p-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-                      >
-                        <Play className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setLightboxClipId(primaryClip.id)}
+                      title="Inspect & Play (Space)"
+                      className="rounded-[3px] border border-[rgba(239,238,232,0.12)] p-1.5 text-stone hover:border-[rgba(239,238,232,0.28)] hover:text-bone transition-colors"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
                         applyPatch({
-                          status: isClipDud(primaryClip!) ? "keep" : "reject",
-                          aiRole: isClipDud(primaryClip!) ? "B-Roll" : "Dud",
+                          status: isClipDud(primaryClip) ? "keep" : "reject",
+                          aiRole: isClipDud(primaryClip) ? "B-Roll" : "Dud",
                         })
                       }
-                      title="Toggle Dud / Reject (D)"
-                      className={`rounded p-1 ${
-                        primaryClip && isClipDud(primaryClip)
-                          ? "text-amber-300 bg-amber-950/40"
-                          : "text-zinc-500 hover:text-zinc-200"
+                      title="Quarantine as Dud / Reject (D)"
+                      className={`rounded-[3px] border p-1.5 transition-colors ${
+                        isClipDud(primaryClip)
+                          ? "border-crimson/50 bg-crimson/15 text-crimson"
+                          : "border-[rgba(239,238,232,0.12)] text-stone hover:text-crimson"
                       }`}
                     >
-                      <XCircle className="h-4 w-4" />
+                      <XCircle className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}
@@ -1361,291 +1500,346 @@ export function App() {
 
               {selectedClips.length > 0 && primaryClip && (
                 <>
-                  {/* Footage / Audio Role */}
-                  {(primaryClip.mediaType === "video" || primaryClip.mediaType === "audio") && (
+                  {/* SECTION 1: FOLDER ROUTING (Moves files on disk) */}
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-bone">1 · Folder Routing</span>
+                      <span className="font-mono text-[10px] text-ash">Disk destination</span>
+                    </div>
+
+                    {/* Bucket */}
                     <div className="space-y-1.5">
-                      <label className="text-[11px] text-zinc-500">
-                        {primaryClip.mediaType === "audio"
-                          ? "Audio Category"
-                          : "Footage Role (Keys A / B / D)"}
-                      </label>
+                      <label className="block text-[11px] text-stone">Destination Bucket</label>
                       <div className="grid grid-cols-3 gap-1">
-                        {(primaryClip.mediaType === "audio"
-                          ? (["SFX", "Music", "Dialogue_VO"] as const)
-                          : (["A-Roll", "B-Roll", "Dud"] as const)
-                        ).map((role) => {
-                          const dud = isClipDud(primaryClip);
-                          const active =
-                            role === "Dud" ? dud : !dud && primaryClip.aiRole === role;
-                          const activeClass =
-                            role === "A-Roll" || role === "Dialogue_VO"
-                              ? "border-sky-500/50 bg-sky-500/20 text-sky-200 font-medium"
-                              : role === "B-Roll" || role === "Music"
-                                ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200 font-medium"
-                                : role === "SFX"
-                                  ? "border-violet-500/50 bg-violet-500/20 text-violet-200 font-medium"
-                                  : "border-amber-500/50 bg-amber-500/20 text-amber-200 font-medium";
-                          return (
+                        {(
+                          [
+                            ["client", "Client", "Master client project folder"],
+                            ["social", "Social", "Reels / YouTube topic folder"],
+                            ["assets", "Assets", "Reusable SFX, LUT & B-Roll bank"],
+                          ] as const
+                        ).map(([b, label, tip]) => (
+                          <button
+                            key={b}
+                            type="button"
+                            title={tip}
+                            onClick={() => applyPatch({ bucket: b })}
+                            className={`rounded-[3px] border py-1.5 text-xs transition-colors ${
+                              primaryClip.bucket === b
+                                ? "border-bone bg-bone text-obsidian font-medium"
+                                : "border-[rgba(239,238,232,0.12)] bg-obsidian text-stone hover:border-[rgba(239,238,232,0.26)] hover:text-bone"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[10px] text-ash">
+                        {primaryClip.bucket === "client"
+                          ? "Groups all assets under one Clients/<Project>/ master folder."
+                          : primaryClip.bucket === "social"
+                            ? "Routes by format & topic under Social/<Format>/<Topic>/."
+                            : primaryClip.bucket === "assets"
+                              ? "Stores in your shared Assets/ bank for reuse across projects."
+                              : "Choose a bucket so QuickShelf knows where to file this clip."}
+                      </p>
+                    </div>
+
+                    {/* Social Format */}
+                    {primaryClip.bucket === "social" && (
+                      <div className="space-y-1.5">
+                        <label className="block text-[11px] text-stone">Social Format</label>
+                        <div className="grid grid-cols-3 gap-1">
+                          {SOCIAL_FORMATS.map((fmt) => (
                             <button
-                              key={role}
+                              key={fmt}
                               type="button"
-                              onClick={() =>
-                                applyPatch({
-                                  aiRole: role,
-                                  status: role === "Dud" ? "reject" : "keep",
-                                })
-                              }
-                              className={`rounded-md border py-1.5 text-[11px] transition-colors ${
-                                active
-                                  ? activeClass
-                                  : "border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                              onClick={() => applyPatch({ socialFormat: fmt })}
+                              className={`rounded-[3px] border py-1 text-[11px] transition-colors ${
+                                primaryClip.socialFormat === fmt
+                                  ? "border-bone/50 bg-raised text-bone font-medium"
+                                  : "border-[rgba(239,238,232,0.10)] bg-obsidian text-ash hover:text-bone"
                               }`}
                             >
-                              {role.replace("_", " ")}
+                              {fmt.replace("_", " ")}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Master Project / Topic Name */}
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] text-stone">
+                        {primaryClip.bucket === "client"
+                          ? "Master Project Folder"
+                          : primaryClip.bucket === "assets"
+                            ? "Asset Sub-Category (optional)"
+                            : "Topic / Series Folder"}
+                      </label>
+                      <input
+                        type="text"
+                        list="existing-projects-list"
+                        value={projectInput}
+                        onChange={(e) => setProjectInput(e.target.value)}
+                        onBlur={() => applyPatch({ projectOrTopic: projectInput })}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") applyPatch({ projectOrTopic: projectInput });
+                        }}
+                        placeholder={
+                          primaryClip.bucket === "client"
+                            ? "Phitopolis_Year_End"
+                            : primaryClip.bucket === "assets"
+                              ? "Cinematic_Whooshes"
+                              : "Tokyo_Vlog"
+                        }
+                        className="w-full rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-obsidian px-2.5 py-1.5 text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
+                      />
+                      <datalist id="existing-projects-list">
+                        {existingProjects.map((p) => (
+                          <option key={p} value={p} />
+                        ))}
+                      </datalist>
+                    </div>
+
+                    {/* Editorial Role */}
+                    {(primaryClip.mediaType === "video" || primaryClip.mediaType === "audio") && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[11px] text-stone">
+                            {primaryClip.mediaType === "audio" ? "Audio Category" : "Editorial Role"}
+                          </label>
+                          {primaryClip.mediaType === "video" && (
+                            <span className="font-mono text-[10px] text-ash">Keys A / B / D</span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(primaryClip.mediaType === "audio"
+                            ? (["SFX", "Music", "Dialogue_VO"] as const)
+                            : (["A-Roll", "B-Roll", "Dud"] as const)
+                          ).map((role) => {
+                            const dud = isClipDud(primaryClip);
+                            const active =
+                              role === "Dud" ? dud : !dud && primaryClip.aiRole === role;
+                            const dot =
+                              role === "A-Roll" || role === "Dialogue_VO"
+                                ? "bg-sky-400"
+                                : role === "B-Roll" || role === "Music"
+                                  ? "bg-emerald-400"
+                                  : role === "SFX"
+                                    ? "bg-gold"
+                                    : "bg-crimson";
+                            return (
+                              <button
+                                key={role}
+                                type="button"
+                                onClick={() =>
+                                  applyPatch({
+                                    aiRole: role,
+                                    status: role === "Dud" ? "reject" : "keep",
+                                  })
+                                }
+                                className={`flex items-center justify-center gap-1.5 rounded-[3px] border py-1.5 text-[11px] transition-colors ${
+                                  active
+                                    ? "border-bone/60 bg-raised text-bone font-medium"
+                                    : "border-[rgba(239,238,232,0.10)] bg-obsidian text-stone hover:border-[rgba(239,238,232,0.24)] hover:text-bone"
+                                }`}
+                              >
+                                <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+                                {role.replace("_", " ")}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Live Target Path Readout */}
+                    <div className="rounded-[3px] border border-[rgba(239,238,232,0.10)] bg-obsidian px-2.5 py-2 space-y-1">
+                      <span className="block font-mono text-[10px] text-ash">
+                        Destination Path Preview
+                      </span>
+                      <p
+                        className="font-mono text-[10px] text-bone/90 break-all leading-relaxed"
+                        title={liveTargetPreview || ""}
+                      >
+                        {liveTargetPreview || "Select a Destination Bucket above to route"}
+                      </p>
+                    </div>
+                  </section>
+
+                  {/* SECTION 2: SELECTS & TAGS */}
+                  <section className="space-y-3 border-t border-[rgba(239,238,232,0.08)] pt-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-bone">2 · Selects &amp; Tags</span>
+                      <span className="font-mono text-[10px] text-ash">4–5★ = Hero</span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => applyPatch({ rating: n, status: "keep" })}
+                            className="rounded-[2px] p-1 hover:bg-raised"
+                            title={`Rate ${n} star${n === 1 ? "" : "s"}`}
+                          >
+                            <Star
+                              className={`h-4 w-4 ${
+                                primaryClip.rating >= n
+                                  ? "fill-gold text-gold"
+                                  : "text-ash/45"
+                              }`}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                      <span className="font-mono text-[10px] text-ash">Keys 1–5</span>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {[...QUICK_TAGS, ...allSelectedCustomTags].map((tag) => {
+                          const state = getTagState(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => toggleTagAtomic(tag)}
+                              className={`rounded-[2px] border px-2 py-0.5 text-[11px] transition-colors ${
+                                state === "all"
+                                  ? "border-bone/60 bg-raised text-bone"
+                                  : state === "some"
+                                    ? "border-dashed border-stone bg-obsidian text-stone"
+                                    : "border-[rgba(239,238,232,0.10)] bg-obsidian text-ash hover:text-bone"
+                              }`}
+                            >
+                              {tag}
                             </button>
                           );
                         })}
                       </div>
+                      <input
+                        type="text"
+                        value={customTag}
+                        onChange={(e) => setCustomTag(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && customTag.trim()) {
+                            applyPatch({ addTag: customTag.trim() });
+                            setCustomTag("");
+                          }
+                        }}
+                        placeholder="Add custom tag and press Enter"
+                        className="w-full rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2.5 py-1 text-[11px] text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
+                      />
                     </div>
-                  )}
+                  </section>
 
-                  {/* Bucket */}
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] text-zinc-500">Destination Bucket</label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(["client", "social", "assets"] as const).map((b) => (
-                        <button
-                          key={b}
-                          type="button"
-                          onClick={() => applyPatch({ bucket: b })}
-                          className={`rounded-md border py-1.5 text-xs capitalize transition-colors ${
-                            primaryClip.bucket === b
-                              ? "border-zinc-200 bg-zinc-100 text-zinc-950 font-medium"
-                              : "border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-                          }`}
-                        >
-                          {b}
-                        </button>
-                      ))}
+                  {/* SECTION 3: LOCAL AI ASSIST (Non-destructive) */}
+                  <section className="space-y-2.5 border-t border-[rgba(239,238,232,0.08)] pt-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-bone">3 · Local AI Assist</span>
+                      <span className="font-mono text-[10px] text-ash">Non-destructive</span>
                     </div>
-                  </div>
 
-                  {/* Social Format */}
-                  {primaryClip.bucket === "social" && (
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] text-zinc-500">Social Format</label>
-                      <div className="grid grid-cols-3 gap-1">
-                        {SOCIAL_FORMATS.map((fmt) => (
-                          <button
-                            key={fmt}
-                            type="button"
-                            onClick={() => applyPatch({ socialFormat: fmt })}
-                            className={`rounded border py-1 text-[11px] transition-colors ${
-                              primaryClip.socialFormat === fmt
-                                ? "border-zinc-400 bg-zinc-800 text-zinc-100"
-                                : "border-zinc-800/80 text-zinc-500 hover:text-zinc-300"
-                            }`}
-                          >
-                            {fmt.replace("_", " ")}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Project or Topic with Autocomplete */}
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] text-zinc-500">
-                      {primaryClip.bucket === "client" ? "Client / Project Name" : "Topic / Folder"}
-                    </label>
-                    <input
-                      type="text"
-                      list="existing-projects-list"
-                      value={projectInput}
-                      onChange={(e) => setProjectInput(e.target.value)}
-                      onBlur={() => applyPatch({ projectOrTopic: projectInput })}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") applyPatch({ projectOrTopic: projectInput });
-                      }}
-                      placeholder={primaryClip.bucket === "client" ? "Acme_Campaign" : "Tokyo_Vlog"}
-                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
-                    />
-                    <datalist id="existing-projects-list">
-                      {existingProjects.map((p) => (
-                        <option key={p} value={p} />
-                      ))}
-                    </datalist>
-                  </div>
-
-                  {/* Live Target Path Preview */}
-                  <div className="rounded-md border border-zinc-800/70 bg-zinc-900/40 px-2.5 py-2 space-y-1">
-                    <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
-                      Target Path Preview
-                    </span>
-                    <p
-                      className="font-mono text-[10px] text-zinc-300 break-all leading-relaxed"
-                      title={liveTargetPreview || ""}
-                    >
-                      {liveTargetPreview || "Assign Client or Social bucket to route"}
-                    </p>
-                  </div>
-
-                  {/* Rating */}
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] text-zinc-500">Rating (Keys 1–5)</label>
-                    <div className="flex items-center gap-1">
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => applyPatch({ rating: n, status: "keep" })}
-                          className="rounded p-1 hover:bg-zinc-900"
-                        >
-                          <Star
-                            className={`h-4 w-4 ${
-                              primaryClip.rating >= n
-                                ? "fill-zinc-200 text-zinc-200"
-                                : "text-zinc-700"
-                            }`}
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* AI Tags with 1-Click Accept */}
-                  {primaryClip.aiAnalyzed && (
-                    <div className="rounded-md border border-zinc-800/70 bg-zinc-900/40 p-2.5 space-y-2">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="flex items-center gap-1 text-zinc-400">
-                          <Sparkles className="h-3 w-3" />
-                          AI Detected
-                        </span>
-                        {primaryClip.aiTags.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => applyPatch({ acceptAiTags: true })}
-                            className="flex items-center gap-1 text-[10px] text-zinc-300 hover:text-white"
-                          >
-                            <Check className="h-3 w-3" />
-                            Apply Tags
-                          </button>
-                        )}
-                      </div>
-                      {primaryClip.aiTags.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {primaryClip.aiTags.map((t) => (
-                            <span
-                              key={t}
-                              className="rounded bg-zinc-800/80 px-1.5 py-0.5 text-[10px] text-zinc-300"
+                    {primaryClip.aiAnalyzed && (
+                      <div className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-obsidian p-2.5 space-y-2">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="flex items-center gap-1.5 text-stone">
+                            <Sparkles className="h-3 w-3 text-crimson" />
+                            AI Tags
+                          </span>
+                          {primaryClip.aiTags.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => applyPatch({ acceptAiTags: true })}
+                              className="flex items-center gap-1 font-mono text-[10px] text-bone hover:text-white"
                             >
-                              {t}
-                            </span>
-                          ))}
+                              <Check className="h-3 w-3" />
+                              Apply
+                            </button>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Speech Transcript / Brief Text + Quick Actions */}
-                  {(primaryClip.mediaType === "video" ||
-                    primaryClip.mediaType === "audio" ||
-                    primaryClip.mediaType === "doc") && (
-                    <div className="rounded-md border border-zinc-800/70 bg-zinc-900/40 p-2.5 space-y-2">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="flex items-center gap-1 text-zinc-400">
-                          <Mic className="h-3 w-3" />
-                          {primaryClip.mediaType === "doc" ? "Indexed Brief" : "Speech Transcript"}
-                        </span>
-                        {primaryClip.mediaType !== "doc" && (
-                          <button
-                            type="button"
-                            onClick={() => handleTranscribeClip(primaryClip)}
-                            className="text-[10px] text-zinc-300 hover:text-white"
-                          >
-                            {primaryClip.transcript ? "Re-run" : "Transcribe"}
-                          </button>
+                        {primaryClip.aiTags.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {primaryClip.aiTags.map((t) => (
+                              <span
+                                key={t}
+                                className="rounded-[2px] bg-raised px-1.5 py-0.5 font-mono text-[10px] text-stone"
+                              >
+                                {t}
+                              </span>
+                            ))}
+                          </div>
                         )}
                       </div>
-                      {primaryClip.transcript ? (
-                        <p className="max-h-24 overflow-y-auto text-[10px] text-zinc-300 leading-relaxed">
-                          {primaryClip.transcript}
-                        </p>
-                      ) : (
-                        <p className="text-[10px] text-zinc-500">
-                          Not transcribed yet. Click Transcribe to search dialogue &amp; feed quotes
-                          into Studio.
-                        </p>
-                      )}
-                    </div>
-                  )}
+                    )}
 
-                  <button
-                    type="button"
-                    onClick={() => setView("studio")}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/60 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-900 hover:text-white"
-                  >
-                    <Wand2 className="h-3 w-3" />
-                    Brainstorm Audio &amp; Edit in Studio
-                  </button>
+                    {(primaryClip.mediaType === "video" ||
+                      primaryClip.mediaType === "audio" ||
+                      primaryClip.mediaType === "doc") && (
+                      <div className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-obsidian p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="flex items-center gap-1.5 text-stone">
+                            <Mic className="h-3 w-3 text-ash" />
+                            {primaryClip.mediaType === "doc" ? "Indexed Brief" : "Speech Transcript"}
+                          </span>
+                          {primaryClip.mediaType !== "doc" && (
+                            <button
+                              type="button"
+                              onClick={() => handleTranscribeClip(primaryClip)}
+                              className="font-mono text-[10px] text-bone hover:text-white"
+                            >
+                              {primaryClip.transcript ? "Re-run" : "Transcribe"}
+                            </button>
+                          )}
+                        </div>
+                        {primaryClip.transcript ? (
+                          <p className="max-h-24 overflow-y-auto text-[11px] text-stone leading-relaxed">
+                            {primaryClip.transcript}
+                          </p>
+                        ) : (
+                          <p className="text-[10px] text-ash">
+                            Run local Whisper to search spoken dialogue and feed quotes into Studio.
+                          </p>
+                        )}
+                      </div>
+                    )}
 
-                  {/* Atomic Multi-Select Tags */}
-                  <div className="space-y-2">
-                    <label className="text-[11px] text-zinc-500">
-                      Tags {selectedClips.length > 1 ? "(merges safely per clip)" : ""}
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {[...QUICK_TAGS, ...allSelectedCustomTags].map((tag) => {
-                        const state = getTagState(tag);
-                        return (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={() => toggleTagAtomic(tag)}
-                            className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
-                              state === "all"
-                                ? "border-zinc-300 bg-zinc-800 text-zinc-100"
-                                : state === "some"
-                                  ? "border-dashed border-zinc-500 bg-zinc-900 text-zinc-300"
-                                  : "border-zinc-800 text-zinc-500 hover:text-zinc-300"
-                            }`}
-                          >
-                            {tag}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <input
-                      type="text"
-                      value={customTag}
-                      onChange={(e) => setCustomTag(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && customTag.trim()) {
-                          applyPatch({ addTag: customTag.trim() });
-                          setCustomTag("");
-                        }
-                      }}
-                      placeholder="Add custom tag + Enter"
-                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
-                    />
-                  </div>
+                    <button
+                      type="button"
+                      onClick={() => setView("studio")}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-raised py-1.5 text-[11px] text-bone hover:border-bone/40 transition-colors"
+                    >
+                      <Wand2 className="h-3 w-3 text-crimson" />
+                      Open Selection in Creative Studio
+                    </button>
+                  </section>
                 </>
               )}
             </div>
 
             {view === "stage" && (
-              <div className="border-t border-zinc-800/80 p-4 space-y-2">
+              <div className="border-t border-[rgba(239,238,232,0.11)] bg-obsidian p-4 space-y-2">
+                <div className="flex items-center justify-between font-mono text-[10px] text-ash tabular">
+                  <span>{stageReadyCount} ready to move</span>
+                  <span>{stageCounts.unassigned} unassigned</span>
+                </div>
                 <button
                   type="button"
                   onClick={handlePreviewDryRun}
-                  className="flex w-full items-center justify-center gap-2 rounded-md bg-zinc-100 py-2 text-xs font-medium text-zinc-950 hover:bg-white"
+                  className="flex w-full items-center justify-center gap-2 rounded-[3px] bg-bone py-2 text-xs font-medium text-obsidian hover:bg-white transition-colors"
                 >
                   <FolderTree className="h-3.5 w-3.5" />
                   Preview Folder Tree
                 </button>
-                <p className="text-center text-[10px] text-zinc-500">
-                  Space Play · Shift+Click Range · A/B/D Role · 1–5 Rate
-                </p>
+                <div className="flex items-center justify-center gap-1.5 pt-0.5 text-[10px] text-ash">
+                  <span className="kbd">Space</span> Play
+                  <span className="kbd">A</span>
+                  <span className="kbd">B</span>
+                  <span className="kbd">D</span> Role
+                  <span className="kbd">1–5</span> Rate
+                </div>
               </div>
             )}
           </aside>
@@ -1780,9 +1974,9 @@ export function App() {
         />
       )}
 
-      {/* Subtle Toast */}
+      {/* Subtle Studio Toast */}
       {toast && (
-        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full border border-zinc-700 bg-zinc-900 px-4 py-1.5 text-xs text-zinc-200 shadow-lg">
+        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-[3px] border border-[rgba(239,238,232,0.18)] bg-surface px-4 py-2 text-xs text-bone shadow-lg">
           {toast}
         </div>
       )}

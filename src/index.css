@@ -1,13 +1,99 @@
 @import "tailwindcss";
 
+/* Darkroom Monograph — Filmmaker & Colorist Studio Tokens (adapted from Kai's portfolio redesign) */
+@theme {
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --color-obsidian: #0b0b0c;
+  --color-surface: #121214;
+  --color-raised: #1a1a1d;
+  --color-bone: #efeee8;
+  --color-stone: #a8a69e;
+  --color-ash: #76746e;
+  --color-crimson: #d43135;
+  --color-crimson-hover: #e54448;
+  --color-gold: #dec62b;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0c;
+  --surface: #121214;
+  --surface-raised: #1a1a1d;
+  --ink: #efeee8;
+  --ink-secondary: #a8a69e;
+  --ink-muted: #76746e;
+  --border: rgba(239, 238, 232, 0.11);
+  --border-strong: rgba(239, 238, 232, 0.24);
+  --accent: #d43135;
+  --accent-soft: rgba(212, 49, 53, 0.14);
+  --highlight: #dec62b;
+  --ease-studio: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @layer base {
   * {
     scrollbar-width: thin;
-    scrollbar-color: #27272a transparent;
+    scrollbar-color: rgba(239, 238, 232, 0.18) transparent;
   }
 
+  html,
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04";
     overflow: hidden;
+    caret-color: var(--accent);
   }
+
+  ::selection {
+    background-color: var(--ink);
+    color: var(--bg);
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 1.5px solid rgba(239, 238, 232, 0.72);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.hairline {
+  border-color: var(--border);
+}
+
+.hairline-strong {
+  border-color: var(--border-strong);
+}
+
+/* Signature studio keycap detail */
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(239, 238, 232, 0.16);
+  background-color: #161619;
+  color: #a8a69e;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
 }

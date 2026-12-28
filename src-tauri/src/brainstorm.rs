@@ -1,12 +1,15 @@
 use crate::ai::cosine_similarity;
 use crate::audio_ai::AudioAiEngine;
 use crate::models::{
-    AppSettings, AudioMatchRequest, AudioMatchResponse, AudioRecommendation, BrainstormRequest,
-    BrainstormResponse, ClipRecord, EditBeat, LocalLlmStatus, ResolveChapterMarker,
+    AppSettings, AudioMatchRequest, AudioMatchResponse, AudioRecommendation,
+    BrainstormChatRequest, BrainstormChatResponse, BrainstormRequest, BrainstormResponse,
+    ClipRecord, EditBeat, LocalLlmStatus, OllamaPullResult, ResolveChapterMarker,
 };
 use crate::organizer::is_dud_or_reject;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::time::Duration;
 
 struct VisualMoodAnalysis {
@@ -21,6 +24,139 @@ struct VisualMoodAnalysis {
     aroll_count: usize,
     broll_count: usize,
     vertical_ratio: f32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LlmBeatDraft {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    time_range: String,
+    #[serde(default)]
+    pacing_note: String,
+    #[serde(default)]
+    audio_cue: String,
+    #[serde(default)]
+    clip_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LlmBlueprintDraft {
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    mood_profile: String,
+    #[serde(default)]
+    target_bpm: String,
+    #[serde(default)]
+    hook_ideas: Vec<String>,
+    #[serde(default)]
+    pacing_tips: Vec<String>,
+    #[serde(default)]
+    transition_ideas: Vec<String>,
+    #[serde(default)]
+    stock_audio_prompts: Vec<String>,
+    #[serde(default)]
+    beats: Vec<LlmBeatDraft>,
+    #[serde(default)]
+    preferred_music_id: Option<String>,
+    #[serde(default)]
+    preferred_sfx_id: Option<String>,
+    #[serde(default)]
+    director_note: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LlmChatRevisionDraft {
+    #[serde(default)]
+    reply: String,
+    #[serde(default)]
+    blueprint: Option<LlmBlueprintDraft>,
+}
+
+/// Checks whether a local Ollama model supports multimodal image inputs.
+pub fn is_vision_capable_model(model_name: &str) -> bool {
+    let lower = model_name.to_lowercase();
+    [
+        "gemma3",
+        "gemma-3",
+        "vl",
+        "llava",
+        "vision",
+        "minicpm-v",
+        "moondream",
+        "pixtral",
+        "bakllava",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
+}
+
+/// Pure-Rust standard Base64 encoder (RFC 4648) for attaching Rec.709 filmstrips to Ollama VLM calls.
+pub fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    let mut i = 0;
+    while i + 3 <= input.len() {
+        let n = ((input[i] as u32) << 16) | ((input[i + 1] as u32) << 8) | (input[i + 2] as u32);
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push(TABLE[(n & 63) as usize] as char);
+        i += 3;
+    }
+    let rem = input.len() - i;
+    if rem == 1 {
+        let n = (input[i] as u32) << 16;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push('=');
+        out.push('=');
+    } else if rem == 2 {
+        let n = ((input[i] as u32) << 16) | ((input[i + 1] as u32) << 8);
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push('=');
+    }
+    out
+}
+
+fn collect_hero_filmstrip_images(clips: &[ClipRecord], max_images: usize) -> (Vec<String>, Vec<String>) {
+    let mut candidates: Vec<&ClipRecord> = clips
+        .iter()
+        .filter(|c| c.media_type == "video" && !is_dud_or_reject(c))
+        .filter(|c| {
+            c.filmstrip_path
+                .as_deref()
+                .map(|p| Path::new(p).exists())
+                .unwrap_or(false)
+        })
+        .collect();
+
+    candidates.sort_by(|a, b| {
+        b.rating
+            .cmp(&a.rating)
+            .then_with(|| (b.fps >= 45.0).cmp(&(a.fps >= 45.0)))
+            .then_with(|| a.original_filename.cmp(&b.original_filename))
+    });
+
+    let mut images = Vec::new();
+    let mut names = Vec::new();
+    for clip in candidates.into_iter().take(max_images) {
+        if let Some(ref p) = clip.filmstrip_path {
+            if let Ok(bytes) = std::fs::read(p) {
+                if !bytes.is_empty() && bytes.len() <= 2 * 1024 * 1024 {
+                    images.push(base64_encode(&bytes));
+                    names.push(clip.original_filename.clone());
+                }
+            }
+        }
+    }
+    (images, names)
 }
 
 /// Probes an optional local LLM server (Ollama or OpenAI-compatible LM Studio / llama.cpp).
@@ -76,7 +212,9 @@ pub fn probe_local_llm(endpoint: &str, configured_model: &str) -> LocalLlmStatus
     }
 
     let available = !models.is_empty();
-    let active_model = if !configured_model.trim().is_empty() {
+    let active_model = if !configured_model.trim().is_empty()
+        && (models.is_empty() || models.iter().any(|m| m == configured_model.trim()))
+    {
         configured_model.trim().to_string()
     } else {
         models.first().cloned().unwrap_or_default()
@@ -90,7 +228,50 @@ pub fn probe_local_llm(endpoint: &str, configured_model: &str) -> LocalLlmStatus
     }
 }
 
-fn query_local_llm(endpoint: &str, model: &str, prompt: &str) -> Option<String> {
+/// Pulls a model directly through the user's running local Ollama server (`POST /api/pull`).
+pub fn pull_ollama_model(endpoint: &str, model_name: &str) -> Result<OllamaPullResult, String> {
+    let base = endpoint.trim().trim_end_matches('/');
+    let model = model_name.trim();
+    if base.is_empty() || model.is_empty() {
+        return Err("Provide both a valid Ollama endpoint and model name (e.g. gemma3:4b).".to_string());
+    }
+
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(3))
+        .timeout_read(Duration::from_secs(900))
+        .build();
+
+    let body = json!({
+        "name": model,
+        "stream": false
+    });
+
+    let resp = agent
+        .post(&format!("{}/api/pull", base))
+        .set("Content-Type", "application/json")
+        .send_string(&body.to_string())
+        .map_err(|e| format!("Could not pull '{}' from Ollama ({}): {}", model, base, e))?;
+
+    let text = resp.into_string().unwrap_or_default();
+    let status = serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|v| v.get("status").and_then(|s| s.as_str()).map(|s| s.to_string()))
+        .unwrap_or_else(|| "success".to_string());
+
+    Ok(OllamaPullResult {
+        model: model.to_string(),
+        status,
+    })
+}
+
+fn query_local_llm_json(
+    endpoint: &str,
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    temperature: f32,
+    images_b64: &[String],
+) -> Option<String> {
     let base = endpoint.trim().trim_end_matches('/');
     if base.is_empty() || model.trim().is_empty() {
         return None;
@@ -98,19 +279,27 @@ fn query_local_llm(endpoint: &str, model: &str, prompt: &str) -> Option<String> 
 
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(2))
-        .timeout_read(Duration::from_secs(45))
+        .timeout_read(Duration::from_secs(90))
         .build();
 
-    // Try Ollama `/api/generate` first
-    let ollama_body = json!({
+    let temp = temperature.clamp(0.1, 1.0);
+
+    // 1. Try Ollama `/api/generate` with native `format: "json"` (and optional multimodal `images`)
+    let mut ollama_body = json!({
         "model": model,
-        "prompt": prompt,
+        "system": system_prompt,
+        "prompt": user_prompt,
+        "format": "json",
         "stream": false,
         "options": {
-            "temperature": 0.7,
-            "num_predict": 420
+            "temperature": temp,
+            "num_predict": 1100
         }
     });
+    if !images_b64.is_empty() {
+        ollama_body["images"] = json!(images_b64);
+    }
+
     if let Ok(resp) = agent
         .post(&format!("{}/api/generate", base))
         .set("Content-Type", "application/json")
@@ -128,21 +317,16 @@ fn query_local_llm(endpoint: &str, model: &str, prompt: &str) -> Option<String> 
         }
     }
 
-    // Fallback: OpenAI-compatible `/v1/chat/completions` (LM Studio / llama.cpp)
+    // 2. Fallback: OpenAI-compatible `/v1/chat/completions` (LM Studio / llama.cpp)
     let oai_body = json!({
         "model": model,
         "messages": [
-            {
-                "role": "system",
-                "content": "You are an experienced DaVinci Resolve video editor and creative director. Be concise, practical, and reference the user's actual clip filenames, roles, transcripts, and audio tracks."
-            },
-            {
-                "role": "user",
-                "content": prompt
-            }
+            { "role": "system", "content": system_prompt },
+            { "role": "user", "content": user_prompt }
         ],
-        "temperature": 0.7,
-        "max_tokens": 420
+        "response_format": { "type": "json_object" },
+        "temperature": temp,
+        "max_tokens": 1100
     });
     if let Ok(resp) = agent
         .post(&format!("{}/v1/chat/completions", base))
@@ -165,6 +349,392 @@ fn query_local_llm(endpoint: &str, model: &str, prompt: &str) -> Option<String> 
     }
 
     None
+}
+
+fn query_local_llm_chat(
+    endpoint: &str,
+    model: &str,
+    messages: &[Value],
+    temperature: f32,
+    json_mode: bool,
+) -> Option<String> {
+    let base = endpoint.trim().trim_end_matches('/');
+    if base.is_empty() || model.trim().is_empty() {
+        return None;
+    }
+
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(2))
+        .timeout_read(Duration::from_secs(90))
+        .build();
+
+    let temp = temperature.clamp(0.1, 1.0);
+
+    // 1. Try Ollama `/api/chat`
+    let mut ollama_body = json!({
+        "model": model,
+        "messages": messages,
+        "stream": false,
+        "options": {
+            "temperature": temp,
+            "num_predict": 1100
+        }
+    });
+    if json_mode {
+        ollama_body["format"] = json!("json");
+    }
+
+    if let Ok(resp) = agent
+        .post(&format!("{}/api/chat", base))
+        .set("Content-Type", "application/json")
+        .send_string(&ollama_body.to_string())
+    {
+        if let Ok(body_str) = resp.into_string() {
+            if let Ok(val) = serde_json::from_str::<Value>(&body_str) {
+                if let Some(text) = val.pointer("/message/content").and_then(|v| v.as_str()) {
+                    let cleaned = text.trim().to_string();
+                    if !cleaned.is_empty() {
+                        return Some(cleaned);
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Fallback: OpenAI-compatible `/v1/chat/completions`
+    let mut oai_body = json!({
+        "model": model,
+        "messages": messages,
+        "temperature": temp,
+        "max_tokens": 1100
+    });
+    if json_mode {
+        oai_body["response_format"] = json!({ "type": "json_object" });
+    }
+    if let Ok(resp) = agent
+        .post(&format!("{}/v1/chat/completions", base))
+        .set("Content-Type", "application/json")
+        .send_string(&oai_body.to_string())
+    {
+        if let Ok(body_str) = resp.into_string() {
+            if let Ok(val) = serde_json::from_str::<Value>(&body_str) {
+                if let Some(text) = val
+                    .pointer("/choices/0/message/content")
+                    .and_then(|v| v.as_str())
+                {
+                    let cleaned = text.trim().to_string();
+                    if !cleaned.is_empty() {
+                        return Some(cleaned);
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn extract_json_object(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    let start = trimmed.find('{')?;
+    let end = trimmed.rfind('}')?;
+    if end > start {
+        Some(&trimmed[start..=end])
+    } else {
+        None
+    }
+}
+
+/// Strictly validates an LLM-generated JSON blueprint against real clips in the database.
+/// Resolves clips by UUID OR case-insensitive filename, rejects hallucinated IDs,
+/// and recomputes exact DaVinci Resolve chapter markers & ordered clip IDs.
+fn apply_validated_llm_draft(
+    draft: LlmBlueprintDraft,
+    mut baseline: BrainstormResponse,
+    usable_videos: &[ClipRecord],
+    all_audio_clips: &[ClipRecord],
+    engine_label: String,
+    vision_clips_seen: Vec<String>,
+) -> BrainstormResponse {
+    let mut video_by_id: HashMap<String, ClipRecord> = HashMap::new();
+    let mut video_by_name: HashMap<String, ClipRecord> = HashMap::new();
+    for c in usable_videos {
+        video_by_id.insert(c.id.to_lowercase(), c.clone());
+        video_by_name.insert(c.original_filename.to_lowercase(), c.clone());
+    }
+
+    let mut audio_by_id: HashMap<String, ClipRecord> = HashMap::new();
+    let mut audio_by_name: HashMap<String, ClipRecord> = HashMap::new();
+    for c in all_audio_clips {
+        audio_by_id.insert(c.id.to_lowercase(), c.clone());
+        audio_by_name.insert(c.original_filename.to_lowercase(), c.clone());
+    }
+
+    if !draft.summary.trim().is_empty() {
+        baseline.summary = draft.summary.trim().to_string();
+    }
+    if !draft.mood_profile.trim().is_empty() {
+        baseline.mood_profile = draft.mood_profile.trim().to_string();
+    }
+    if !draft.target_bpm.trim().is_empty() {
+        baseline.target_bpm = draft.target_bpm.trim().to_string();
+    }
+
+    let clean_list = |items: Vec<String>| -> Vec<String> {
+        items
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .take(5)
+            .collect()
+    };
+
+    let hooks = clean_list(draft.hook_ideas);
+    if !hooks.is_empty() {
+        baseline.hook_ideas = hooks;
+    }
+    let pacing = clean_list(draft.pacing_tips);
+    if !pacing.is_empty() {
+        baseline.pacing_tips = pacing;
+    }
+    let transitions = clean_list(draft.transition_ideas);
+    if !transitions.is_empty() {
+        baseline.transition_ideas = transitions;
+    }
+    let stock = clean_list(draft.stock_audio_prompts);
+    if !stock.is_empty() {
+        baseline.stock_audio_prompts = stock;
+    }
+
+    // Re-prioritize LLM-picked music / SFX if it matches a real audio file in the library
+    let promote_audio = |preferred: Option<&str>, list: &mut Vec<AudioRecommendation>, role: &str| {
+        let Some(key_raw) = preferred else { return };
+        let key = key_raw.trim().to_lowercase();
+        if key.is_empty() {
+            return;
+        }
+        if let Some(pos) = list.iter().position(|r| {
+            r.clip.id.to_lowercase() == key || r.clip.original_filename.to_lowercase() == key
+        }) {
+            let mut item = list.remove(pos);
+            if !item.reason.contains("AI Director pick") {
+                item.reason = format!("AI Director pick · {}", item.reason);
+            }
+            list.insert(0, item);
+        } else if let Some(found) = audio_by_id.get(&key).or_else(|| audio_by_name.get(&key)) {
+            list.insert(
+                0,
+                AudioRecommendation {
+                    clip: found.clone(),
+                    score: 0.95,
+                    role: role.to_string(),
+                    reason: "AI Director pick for this edit".to_string(),
+                },
+            );
+        }
+    };
+    promote_audio(
+        draft.preferred_music_id.as_deref(),
+        &mut baseline.recommended_music,
+        "Music",
+    );
+    promote_audio(
+        draft.preferred_sfx_id.as_deref(),
+        &mut baseline.recommended_sfx,
+        "SFX",
+    );
+
+    // Validate LLM beats strictly against real video clips (reject hallucinated IDs)
+    if !draft.beats.is_empty() {
+        let mut validated_beats: Vec<EditBeat> = Vec::new();
+        let mut used_ids: HashSet<String> = HashSet::new();
+
+        for (idx, b) in draft.beats.into_iter().take(6).enumerate() {
+            let mut resolved_clips: Vec<ClipRecord> = Vec::new();
+            for raw_ref in b.clip_ids {
+                let key = raw_ref.trim().to_lowercase();
+                if key.is_empty() {
+                    continue;
+                }
+                let found = video_by_id
+                    .get(&key)
+                    .or_else(|| video_by_name.get(&key))
+                    .cloned();
+                if let Some(clip) = found {
+                    if used_ids.insert(clip.id.clone()) {
+                        resolved_clips.push(clip);
+                    }
+                }
+            }
+
+            // If the LLM left a beat with zero valid clips, keep baseline beat's unused clips
+            if resolved_clips.is_empty() {
+                if let Some(base_beat) = baseline.beats.get(idx) {
+                    for c in &base_beat.recommended_clips {
+                        if used_ids.insert(c.id.clone()) {
+                            resolved_clips.push(c.clone());
+                        }
+                    }
+                }
+            }
+
+            let fallback_title = format!("0{} · Story Beat", idx + 1);
+            validated_beats.push(EditBeat {
+                title: if b.title.trim().is_empty() {
+                    baseline
+                        .beats
+                        .get(idx)
+                        .map(|bb| bb.title.clone())
+                        .unwrap_or(fallback_title)
+                } else {
+                    b.title.trim().to_string()
+                },
+                time_range: if b.time_range.trim().is_empty() {
+                    baseline
+                        .beats
+                        .get(idx)
+                        .map(|bb| bb.time_range.clone())
+                        .unwrap_or_default()
+                } else {
+                    b.time_range.trim().to_string()
+                },
+                pacing_note: if b.pacing_note.trim().is_empty() {
+                    baseline
+                        .beats
+                        .get(idx)
+                        .map(|bb| bb.pacing_note.clone())
+                        .unwrap_or_default()
+                } else {
+                    b.pacing_note.trim().to_string()
+                },
+                recommended_clips: resolved_clips,
+                audio_cue: if b.audio_cue.trim().is_empty() {
+                    baseline
+                        .beats
+                        .get(idx)
+                        .map(|bb| bb.audio_cue.clone())
+                        .unwrap_or_default()
+                } else {
+                    b.audio_cue.trim().to_string()
+                },
+            });
+        }
+
+        if !validated_beats.is_empty() {
+            baseline.beats = validated_beats;
+        }
+    }
+
+    // Recompute exact Resolve ordered_clip_ids & chapter_markers from validated beats
+    let mut ordered_clip_ids: Vec<String> = Vec::new();
+    let mut chapter_markers: Vec<ResolveChapterMarker> = Vec::new();
+    let mut running_offset = 0.0_f64;
+
+    for beat in &baseline.beats {
+        if !beat.recommended_clips.is_empty() {
+            chapter_markers.push(ResolveChapterMarker {
+                title: beat.title.clone(),
+                offset_sec: (running_offset * 10.0).round() / 10.0,
+                note: beat.pacing_note.clone(),
+            });
+            for c in &beat.recommended_clips {
+                ordered_clip_ids.push(c.id.clone());
+                running_offset += if c.duration_sec > 0.2 { c.duration_sec } else { 4.0 };
+            }
+        }
+    }
+    if let Some(m) = baseline.recommended_music.first() {
+        ordered_clip_ids.push(m.clip.id.clone());
+    }
+    if let Some(s) = baseline.recommended_sfx.first() {
+        ordered_clip_ids.push(s.clip.id.clone());
+    }
+
+    baseline.ordered_clip_ids = ordered_clip_ids;
+    baseline.chapter_markers = chapter_markers;
+    baseline.engine_used = engine_label;
+    baseline.vision_clips_seen = vision_clips_seen;
+    if let Some(note) = draft.director_note {
+        let trimmed = note.trim().to_string();
+        if !trimmed.is_empty() {
+            baseline.llm_notes = Some(trimmed);
+        }
+    }
+
+    baseline
+}
+
+fn build_compact_manifest(
+    usable_videos: &[ClipRecord],
+    audio_res: &AudioMatchResponse,
+    brief_highlights: &[String],
+) -> String {
+    let mut sorted = usable_videos.to_vec();
+    sorted.sort_by(|a, b| {
+        b.rating
+            .cmp(&a.rating)
+            .then_with(|| b.transcript.len().cmp(&a.transcript.len()))
+            .then_with(|| (b.fps >= 45.0).cmp(&(a.fps >= 45.0)))
+            .then_with(|| a.original_filename.cmp(&b.original_filename))
+    });
+
+    let video_lines: Vec<String> = sorted
+        .iter()
+        .take(32)
+        .map(|c| {
+            let tr = if c.transcript.trim().is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " | quote: \"{}\"",
+                    c.transcript.chars().take(80).collect::<String>()
+                )
+            };
+            format!(
+                "- id={} | file={} | role={} | {:.0}fps | {:.1}s | rating={}★ | tags=[{}]{}",
+                c.id,
+                c.original_filename,
+                if c.ai_role.is_empty() { "Unclassified" } else { &c.ai_role },
+                c.fps,
+                c.duration_sec,
+                c.rating,
+                c.ai_tags.join(", "),
+                tr
+            )
+        })
+        .collect();
+
+    let audio_lines: Vec<String> = audio_res
+        .music_matches
+        .iter()
+        .take(6)
+        .chain(audio_res.sfx_matches.iter().take(5))
+        .map(|a| {
+            format!(
+                "- id={} | file={} | role={} | {} BPM | {}",
+                a.clip.id, a.clip.original_filename, a.role, a.clip.bpm, a.reason
+            )
+        })
+        .collect();
+
+    format!(
+        "Project Briefs:\n{}\n\nAvailable Video Clips (ONLY use these exact ids or filenames):\n{}\n\nMatched Local Audio:\n{}",
+        if brief_highlights.is_empty() {
+            "(none)".to_string()
+        } else {
+            brief_highlights.join("\n")
+        },
+        if video_lines.is_empty() {
+            "(none)".to_string()
+        } else {
+            video_lines.join("\n")
+        },
+        if audio_lines.is_empty() {
+            "(no local audio indexed yet)".to_string()
+        } else {
+            audio_lines.join("\n")
+        }
+    )
 }
 
 fn analyze_visual_context(
@@ -379,7 +949,6 @@ pub fn recommend_audio_for_context(
     let mood = analyze_visual_context(context_videos, &req.vibe_prompt, "", req.target_bpm);
     let max_n = req.max_results.clamp(3, 16);
 
-    // Embed music & SFX queries via local CLAP if models are ready
     let (music_q_emb, sfx_q_emb) = if let Some(eng) = audio_ai {
         if eng.models_ready() {
             let m = eng.embed_text(&mood.music_query).ok();
@@ -424,7 +993,6 @@ pub fn recommend_audio_for_context(
         let mut score = 0.25_f32;
         let mut reasons: Vec<String> = Vec::new();
 
-        // 1. CLAP semantic similarity
         let target_q = if is_sfx { &sfx_q_emb } else { &music_q_emb };
         if let (Some(q_emb), Some(c_emb)) = (target_q, audio_embeddings.get(&clip.id)) {
             if q_emb.len() == c_emb.len() {
@@ -436,7 +1004,6 @@ pub fn recommend_audio_for_context(
             }
         }
 
-        // 2. BPM compatibility for Music
         if !is_sfx && clip.bpm > 0 {
             let in_range = clip.bpm >= mood.bpm_min && clip.bpm <= mood.bpm_max;
             let half_or_double = (clip.bpm * 2 >= mood.bpm_min && clip.bpm * 2 <= mood.bpm_max)
@@ -450,7 +1017,6 @@ pub fn recommend_audio_for_context(
             }
         }
 
-        // 3. Keyword / AI tag / metadata overlap
         let haystack = format!(
             "{} {} {} {} {}",
             clip.original_filename,
@@ -472,7 +1038,6 @@ pub fn recommend_audio_for_context(
             reasons.push(format!("Matches '{}'", matched_words.join(", ")));
         }
 
-        // 4. Mood-keyword affinity for untagged tracks
         if !is_sfx {
             for kw in ["cinematic", "lofi", "lo-fi", "upbeat", "piano", "synth", "acoustic", "ambient"] {
                 if mood.music_query.contains(kw) && haystack.contains(kw) {
@@ -493,7 +1058,6 @@ pub fn recommend_audio_for_context(
             }
         }
 
-        // 5. Same project / high rating bonus
         if !project_lower.is_empty() && clip.project_or_topic.to_lowercase() == project_lower {
             score += 0.12;
             reasons.push("Already in this project".to_string());
@@ -549,8 +1113,6 @@ pub fn recommend_audio_for_context(
     }
 }
 
-/// Selects up to `limit` visually diverse B-Roll clips using CLIP embedding Max-Min diversity
-/// so montage sequences don't repeat near-identical angles back-to-back.
 fn pick_diverse_clips(
     candidates: &[ClipRecord],
     vision_embeddings: &HashMap<String, Vec<f32>>,
@@ -566,7 +1128,6 @@ fn pick_diverse_clips(
     }
 
     let mut chosen: Vec<&ClipRecord> = Vec::new();
-    // Pick highest-rated / longest hero candidate first
     let first = pool
         .iter()
         .max_by(|a, b| {
@@ -623,8 +1184,10 @@ fn pick_diverse_clips(
     chosen.into_iter().cloned().collect()
 }
 
-/// Generates a grounded, clip-referenced Edit Blueprint + Audio Recommendations + Resolve markers,
-/// optionally enriched by a local LLM (Ollama / LM Studio) if running.
+/// Generates a grounded, clip-referenced Edit Blueprint + Audio Recommendations + Resolve markers.
+/// When `use_local_llm` is enabled and Ollama/LM Studio is running, dynamically generates the
+/// entire structured JSON blueprint (and attaches Rec.709 filmstrips for vision models), validated
+/// strictly against real clip IDs with graceful fallback to the built-in CLIP+CLAP+Whisper engine.
 pub fn generate_edit_blueprint(
     context_clips: &[ClipRecord],
     all_audio_clips: &[ClipRecord],
@@ -660,13 +1223,12 @@ pub fn generate_edit_blueprint(
     );
     let mood = analyze_visual_context(&usable_videos, &combined_vibe, &req.edit_style, None);
 
-    // Match audio from user's local library via CLAP + BPM
     let audio_req = AudioMatchRequest {
         clip_ids: req.clip_ids.clone(),
         project_name: req.project_name.clone(),
         vibe_prompt: combined_vibe.clone(),
         target_bpm: None,
-        max_results: 5,
+        max_results: 6,
     };
     let audio_res = recommend_audio_for_context(
         &usable_videos,
@@ -676,7 +1238,7 @@ pub fn generate_edit_blueprint(
         &audio_req,
     );
 
-    // Partition usable footage into A-Roll, Slow-Mo B-Roll, General B-Roll, and Hero shots
+    // Build deterministic CLIP+CLAP+Whisper baseline first (also serves as graceful fallback)
     let mut a_rolls: Vec<ClipRecord> = usable_videos
         .iter()
         .filter(|c| c.ai_role.eq_ignore_ascii_case("A-Roll"))
@@ -705,7 +1267,6 @@ pub fn generate_edit_blueprint(
     let avg_bpm = (mood.bpm_min + mood.bpm_max) / 2;
     let beat_sec = 60.0 / (avg_bpm.max(60) as f64);
 
-    // Beat 1: Hook (fast attention grabber — hero slow-mo B-Roll or punchy A-Roll quote)
     let hook_clips = if req.edit_style == "documentary" && !a_rolls.is_empty() {
         let pick = a_rolls.remove(0);
         used_ids.insert(pick.id.clone());
@@ -714,7 +1275,6 @@ pub fn generate_edit_blueprint(
         pick_diverse_clips(&b_rolls, vision_embeddings, &mut used_ids, 2)
     };
 
-    // Beat 2: Anchor / Story (A-Roll dialogue or establishing visual sequence)
     let mut anchor_clips: Vec<ClipRecord> = Vec::new();
     for clip in &a_rolls {
         if used_ids.insert(clip.id.clone()) {
@@ -728,10 +1288,7 @@ pub fn generate_edit_blueprint(
         anchor_clips = pick_diverse_clips(&b_rolls, vision_embeddings, &mut used_ids, 3);
     }
 
-    // Beat 3: Momentum / Visually Diverse B-Roll Montage
     let montage_clips = pick_diverse_clips(&b_rolls, vision_embeddings, &mut used_ids, 5);
-
-    // Beat 4: Climax / Hero Payoff & Outro
     let hero_candidates: Vec<ClipRecord> = usable_videos
         .iter()
         .filter(|c| !used_ids.contains(&c.id))
@@ -812,7 +1369,6 @@ pub fn generate_edit_blueprint(
         },
     ];
 
-    // Build ordered clip IDs & chapter markers for 1-click Send to DaVinci Resolve
     let mut ordered_clip_ids: Vec<String> = Vec::new();
     let mut chapter_markers: Vec<ResolveChapterMarker> = Vec::new();
     let mut running_offset = 0.0_f64;
@@ -837,7 +1393,6 @@ pub fn generate_edit_blueprint(
         ordered_clip_ids.push(s.clip.id.clone());
     }
 
-    // Concrete, grounded Hook Ideas
     let mut hook_ideas: Vec<String> = Vec::new();
     if let Some(first_quoted) = a_rolls.iter().find(|c| !c.transcript.trim().is_empty()) {
         let excerpt: String = first_quoted.transcript.chars().take(90).collect();
@@ -862,7 +1417,6 @@ pub fn generate_edit_blueprint(
         ));
     }
 
-    // Concrete Pacing & Resolve Tips
     let mut pacing_tips: Vec<String> = vec![format!(
         "Cut Cadence: Target {}–{} BPM ({:.2}s per beat). Cut montage shots every 2–4 beats for tight musical flow.",
         mood.bpm_min, mood.bpm_max, beat_sec
@@ -891,79 +1445,6 @@ pub fn generate_edit_blueprint(
         "Exposure / Luma Bookend: Match your opening and closing lighting mood (e.g. Golden Hour / silhouette) for a cohesive story arc.".to_string(),
     ];
 
-    // Optional Local LLM creative expansion (Ollama / LM Studio) if requested & reachable
-    let mut engine_used = "QuickShelf Local Creative Engine (CLIP + CLAP + Whisper)".to_string();
-    let mut llm_notes: Option<String> = None;
-
-    if req.use_local_llm {
-        let llm_status = probe_local_llm(&settings.llm_endpoint, &settings.llm_model);
-        if llm_status.available && !llm_status.active_model.is_empty() {
-            let clip_manifest: Vec<String> = usable_videos
-                .iter()
-                .take(18)
-                .map(|c| {
-                    let tr = if c.transcript.is_empty() {
-                        String::new()
-                    } else {
-                        format!(
-                            " | speech: \"{}\"",
-                            c.transcript.chars().take(70).collect::<String>()
-                        )
-                    };
-                    format!(
-                        "- {} [{} | {:.0}p | {:.1}s | tags: {}{}]",
-                        c.original_filename,
-                        if c.ai_role.is_empty() { "Unclassified" } else { &c.ai_role },
-                        c.fps,
-                        c.duration_sec,
-                        c.ai_tags.join(", "),
-                        tr
-                    )
-                })
-                .collect();
-
-            let audio_manifest: Vec<String> = audio_res
-                .music_matches
-                .iter()
-                .take(4)
-                .chain(audio_res.sfx_matches.iter().take(3))
-                .map(|a| {
-                    format!(
-                        "- {} [{} | {} BPM | {}]",
-                        a.clip.original_filename, a.role, a.clip.bpm, a.reason
-                    )
-                })
-                .collect();
-
-            let prompt = format!(
-                "Project: {}\nEdit Style: {}\nCreative Goal: {}\nUser Question: {}\nMood: {} ({}–{} BPM)\nBrief Notes: {}\n\nAvailable Footage:\n{}\n\nMatched Local Audio:\n{}\n\nGive concise, actionable DaVinci Resolve editing advice, creative story angle ideas, and specific audio/transition tips referencing the actual clip filenames above. Use bullet points.",
-                req.project_name.as_deref().unwrap_or("Current Selection"),
-                req.edit_style,
-                req.creative_goal,
-                req.user_question.as_deref().unwrap_or("Suggest fresh edit ideas and pacing hooks."),
-                mood.mood_label,
-                mood.bpm_min,
-                mood.bpm_max,
-                if brief_highlights.is_empty() {
-                    "None".to_string()
-                } else {
-                    brief_highlights.join(" | ")
-                },
-                clip_manifest.join("\n"),
-                if audio_manifest.is_empty() {
-                    "No local audio indexed yet".to_string()
-                } else {
-                    audio_manifest.join("\n")
-                }
-            );
-
-            if let Some(reply) = query_local_llm(&llm_status.endpoint, &llm_status.active_model, &prompt) {
-                llm_notes = Some(reply);
-                engine_used = format!("QuickShelf + Local LLM ({})", llm_status.active_model);
-            }
-        }
-    }
-
     let summary = format!(
         "Analyzed {} usable video clip{} ({} A-Roll, {} B-Roll, {} slow-mo) + {} local audio asset{}. Recommended vibe: {} at {}–{} BPM.",
         usable_videos.len(),
@@ -978,22 +1459,254 @@ pub fn generate_edit_blueprint(
         mood.bpm_max
     );
 
-    BrainstormResponse {
-        engine_used,
+    let baseline = BrainstormResponse {
+        engine_used: "QuickShelf Local Creative Engine (CLIP + CLAP + Whisper)".to_string(),
         summary,
-        mood_profile: mood.mood_label,
+        mood_profile: mood.mood_label.clone(),
         target_bpm: format!("{}–{} BPM", mood.bpm_min, mood.bpm_max),
         hook_ideas,
         pacing_tips,
         transition_ideas,
         beats,
-        recommended_music: audio_res.music_matches,
-        recommended_sfx: audio_res.sfx_matches,
-        stock_audio_prompts: audio_res.stock_keywords,
-        brief_highlights,
-        llm_notes,
+        recommended_music: audio_res.music_matches.clone(),
+        recommended_sfx: audio_res.sfx_matches.clone(),
+        stock_audio_prompts: audio_res.stock_keywords.clone(),
+        brief_highlights: brief_highlights.clone(),
+        llm_notes: None,
+        vision_clips_seen: Vec::new(),
         ordered_clip_ids,
         chapter_markers,
+    };
+
+    // Phase A + D: If Local LLM is enabled & reachable, generate the full structured JSON blueprint!
+    if req.use_local_llm {
+        let llm_status = probe_local_llm(&settings.llm_endpoint, &settings.llm_model);
+        if llm_status.available && !llm_status.active_model.is_empty() {
+            let manifest = build_compact_manifest(&usable_videos, &audio_res, &brief_highlights);
+
+            // Phase D: Attach cached Rec.709 filmstrips if model is vision-capable
+            let (images_b64, seen_names) = if settings.use_vision_filmstrips
+                && is_vision_capable_model(&llm_status.active_model)
+            {
+                collect_hero_filmstrip_images(&usable_videos, 3)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+
+            let vision_hint = if !seen_names.is_empty() {
+                format!(
+                    "\nAttached Rec.709 4-frame filmstrips (in order) for visual inspection of lighting, color, and composition: {}. Reference what you actually see in these frames for color cohesion & match-cut ideas.",
+                    seen_names.join(", ")
+                )
+            } else {
+                String::new()
+            };
+
+            let system_prompt = "You are a senior DaVinci Resolve video editor and creative director. Return ONLY valid JSON matching the exact requested schema. NEVER invent clip IDs or filenames — ONLY pick clipIds from the provided manifest.";
+
+            let user_prompt = format!(
+                "Project: {}\nEdit Style: {}\nCreative Goal: {}\nUser Question: {}\n{}\n\n{}\n\nReturn a single JSON object with these exact camelCase keys:\n{{\n  \"summary\": \"2-sentence grounded creative direction\",\n  \"moodProfile\": \"short 3-5 word vibe title\",\n  \"targetBpm\": \"e.g. 115–130 BPM\",\n  \"hookIdeas\": [\"3 specific hook angles referencing actual filenames/quotes\"],\n  \"pacingTips\": [\"3 concrete DaVinci Resolve pacing/FPS tips\"],\n  \"transitionIdeas\": [\"3 specific transition & sound design ideas\"],\n  \"stockAudioPrompts\": [\"3 concise stock-audio search queries with BPM/instruments\"],\n  \"preferredMusicId\": \"exact audio id from Matched Local Audio or null\",\n  \"preferredSfxId\": \"exact sfx id from Matched Local Audio or null\",\n  \"directorNote\": \"short tailored answer to the user's question or visual match-cut insight\",\n  \"beats\": [\n    {{\n      \"title\": \"01 · Hook ...\",\n      \"timeRange\": \"0:00 – 0:04\",\n      \"pacingNote\": \"specific cut rhythm & framing note\",\n      \"audioCue\": \"music/sfx cue\",\n      \"clipIds\": [\"exact clip id or filename from manifest\"]\n    }}\n  ]\n}}\nBuild 4 cohesive beats tailored to this shoot.",
+                req.project_name.as_deref().unwrap_or("Current Selection"),
+                req.edit_style,
+                req.creative_goal,
+                req.user_question.as_deref().unwrap_or("Craft a standout edit blueprint for DaVinci Resolve."),
+                vision_hint,
+                manifest
+            );
+
+            if let Some(raw_json) = query_local_llm_json(
+                &llm_status.endpoint,
+                &llm_status.active_model,
+                system_prompt,
+                &user_prompt,
+                settings.llm_creativity,
+                &images_b64,
+            ) {
+                if let Some(json_slice) = extract_json_object(&raw_json) {
+                    if let Ok(draft) = serde_json::from_str::<LlmBlueprintDraft>(json_slice) {
+                        let engine_label = if !seen_names.is_empty() {
+                            format!(
+                                "Local VLM ({} · saw {} filmstrips)",
+                                llm_status.active_model,
+                                seen_names.len()
+                            )
+                        } else {
+                            format!("Local LLM ({})", llm_status.active_model)
+                        };
+                        return apply_validated_llm_draft(
+                            draft,
+                            baseline,
+                            &usable_videos,
+                            all_audio_clips,
+                            engine_label,
+                            seen_names,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    baseline
+}
+
+/// Phase B: Multi-turn creative brainstorming chat grounded in the user's real clips and current blueprint.
+/// When `req.apply_to_blueprint` is true, asks the LLM to revise the structured blueprint directly!
+pub fn chat_brainstorm(
+    context_clips: &[ClipRecord],
+    all_audio_clips: &[ClipRecord],
+    audio_embeddings: &HashMap<String, Vec<f32>>,
+    audio_ai: Option<&mut AudioAiEngine>,
+    settings: &AppSettings,
+    req: &BrainstormChatRequest,
+) -> BrainstormChatResponse {
+    let usable_videos: Vec<ClipRecord> = context_clips
+        .iter()
+        .filter(|c| c.media_type == "video" && !is_dud_or_reject(c) && !c.ai_role.eq_ignore_ascii_case("Export"))
+        .cloned()
+        .collect();
+
+    let brief_highlights: Vec<String> = context_clips
+        .iter()
+        .filter(|c| c.media_type == "doc" && !c.transcript.trim().is_empty())
+        .map(|d| format!("{}: {}", d.original_filename, d.transcript.chars().take(160).collect::<String>()))
+        .collect();
+
+    let audio_req = AudioMatchRequest {
+        clip_ids: req.clip_ids.clone(),
+        project_name: req.project_name.clone(),
+        vibe_prompt: req.user_message.clone(),
+        target_bpm: None,
+        max_results: 6,
+    };
+    let audio_res = recommend_audio_for_context(
+        &usable_videos,
+        all_audio_clips,
+        audio_embeddings,
+        audio_ai,
+        &audio_req,
+    );
+
+    let llm_status = probe_local_llm(&settings.llm_endpoint, &settings.llm_model);
+    if !llm_status.available || llm_status.active_model.is_empty() {
+        // Clean grounded offline fallback when Ollama / LM Studio isn't running
+        let top_music = audio_res
+            .music_matches
+            .first()
+            .map(|m| format!("{} ({} BPM)", m.clip.original_filename, m.clip.bpm))
+            .unwrap_or_else(|| audio_res.target_bpm_range.clone());
+        let top_clips: Vec<String> = usable_videos
+            .iter()
+            .take(4)
+            .map(|c| format!("{} ({}, {:.0}p)", c.original_filename, if c.ai_role.is_empty() { "Clip" } else { &c.ai_role }, c.fps))
+            .collect();
+        let fallback_reply = format!(
+            "Local LLM (Ollama / LM Studio) is not running right now, so here is a quick grounded note from your clips:\n• Strongest clips to anchor this idea: {}\n• Recommended audio direction: {} ({})\n• Start Ollama in Settings → Local LLM Brainstormer to enable full interactive creative revisions.",
+            if top_clips.is_empty() { "Select clips or a project first".to_string() } else { top_clips.join(", ") },
+            audio_res.inferred_mood,
+            top_music
+        );
+        return BrainstormChatResponse {
+            reply: fallback_reply,
+            updated_blueprint: None,
+            engine_used: "QuickShelf Offline Fallback".to_string(),
+        };
+    }
+
+    let manifest = build_compact_manifest(&usable_videos, &audio_res, &brief_highlights);
+    let current_bp_summary = req
+        .current_blueprint
+        .as_ref()
+        .map(|bp| {
+            let beat_lines: Vec<String> = bp
+                .beats
+                .iter()
+                .map(|b| {
+                    let files: Vec<&str> = b
+                        .recommended_clips
+                        .iter()
+                        .map(|c| c.original_filename.as_str())
+                        .collect();
+                    format!("- {} [{}]: {} (clips: {})", b.title, b.time_range, b.pacing_note, files.join(", "))
+                })
+                .collect();
+            format!(
+                "Current Blueprint ({} | {}):\n{}",
+                bp.mood_profile,
+                bp.target_bpm,
+                beat_lines.join("\n")
+            )
+        })
+        .unwrap_or_else(|| "No blueprint generated yet.".to_string());
+
+    let mut messages: Vec<Value> = Vec::new();
+    let sys = if req.apply_to_blueprint {
+        format!(
+            "You are a senior DaVinci Resolve video editor. Revise the user's edit blueprint based on their request using ONLY real clipIds/filenames from the manifest below.\nReturn ONLY valid JSON: {{\"reply\": \"concise 2-sentence explanation of changes made\", \"blueprint\": {{\"summary\":\"...\",\"moodProfile\":\"...\",\"targetBpm\":\"...\",\"hookIdeas\":[],\"pacingTips\":[],\"transitionIdeas\":[],\"stockAudioPrompts\":[],\"preferredMusicId\":null,\"preferredSfxId\":null,\"directorNote\":\"...\",\"beats\":[{{\"title\":\"...\",\"timeRange\":\"...\",\"pacingNote\":\"...\",\"audioCue\":\"...\",\"clipIds\":[]}}]}}}}\n\n{}\n\n{}",
+            current_bp_summary, manifest
+        )
+    } else {
+        format!(
+            "You are a senior DaVinci Resolve video editor and creative director brainstorming with a videographer. Be concise, practical, and reference actual filenames, roles, FPS, transcripts, and audio tracks from the manifest below.\n\n{}\n\n{}",
+            current_bp_summary, manifest
+        )
+    };
+    messages.push(json!({ "role": "system", "content": sys }));
+
+    // Keep recent 8 turns of history so context stays fast on 8 GB VRAM
+    for msg in req.history.iter().rev().take(8).rev() {
+        let role = if msg.role == "assistant" { "assistant" } else { "user" };
+        messages.push(json!({ "role": role, "content": msg.content }));
+    }
+    messages.push(json!({ "role": "user", "content": req.user_message }));
+
+    let engine_used = format!("Local LLM ({})", llm_status.active_model);
+    let Some(raw) = query_local_llm_chat(
+        &llm_status.endpoint,
+        &llm_status.active_model,
+        &messages,
+        settings.llm_creativity,
+        req.apply_to_blueprint,
+    ) else {
+        return BrainstormChatResponse {
+            reply: "Could not reach your local LLM right now. Verify Ollama is running in Settings.".to_string(),
+            updated_blueprint: None,
+            engine_used: "Local LLM (Unreachable)".to_string(),
+        };
+    };
+
+    if req.apply_to_blueprint {
+        if let Some(json_slice) = extract_json_object(&raw) {
+            if let Ok(rev) = serde_json::from_str::<LlmChatRevisionDraft>(json_slice) {
+                let updated_bp = match (rev.blueprint, req.current_blueprint.clone()) {
+                    (Some(draft), Some(base_bp)) => Some(apply_validated_llm_draft(
+                        draft,
+                        base_bp,
+                        &usable_videos,
+                        all_audio_clips,
+                        format!("Local LLM ({} · revised)", llm_status.active_model),
+                        Vec::new(),
+                    )),
+                    _ => None,
+                };
+                let reply = if rev.reply.trim().is_empty() {
+                    "Updated your edit blueprint and Resolve timeline order.".to_string()
+                } else {
+                    rev.reply.trim().to_string()
+                };
+                return BrainstormChatResponse {
+                    reply,
+                    updated_blueprint: updated_bp,
+                    engine_used,
+                };
+            }
+        }
+    }
+
+    BrainstormChatResponse {
+        reply: raw,
+        updated_blueprint: None,
+        engine_used,
     }
 }
 
@@ -1088,5 +1801,65 @@ mod tests {
         assert_eq!(res.recommended_music[0].clip.original_filename, "upbeat_anthem.mp3");
         assert_eq!(res.recommended_sfx[0].clip.original_filename, "fast_whoosh.wav");
         assert!(res.ordered_clip_ids.len() >= 4);
+    }
+
+    #[test]
+    fn llm_blueprint_validator_strips_hallucinations_and_resolves_filenames() {
+        let v1 = mk_clip("C0010.MP4", "video", "A-Roll", 23.98, 0, &["Interview"]);
+        let v2 = mk_clip("C0020.MP4", "video", "B-Roll", 59.94, 0, &["Golden Hour"]);
+        let m1 = mk_clip("warm_piano.mp3", "audio", "Music", 0.0, 96, &["Piano"]);
+
+        let req = BrainstormRequest {
+            clip_ids: vec![v1.id.clone(), v2.id.clone()],
+            project_name: Some("YearEnd".to_string()),
+            edit_style: "corporate_recap".to_string(),
+            creative_goal: "warm recap".to_string(),
+            user_question: None,
+            use_local_llm: false,
+        };
+        let baseline = generate_edit_blueprint(
+            &[v1.clone(), v2.clone()],
+            &[m1.clone()],
+            &HashMap::new(),
+            &HashMap::new(),
+            None,
+            &AppSettings::default(),
+            &req,
+        );
+
+        let raw_llm = format!(
+            "```json\n{{\n  \"summary\": \"Punchy custom recap\",\n  \"moodProfile\": \"Golden Hour Celebration\",\n  \"targetBpm\": \"96 BPM\",\n  \"hookIdeas\": [\"Open on C0020 slow-mo\"],\n  \"pacingTips\": [\"Conform C0020 to 24p\"],\n  \"transitionIdeas\": [\"J-cut into C0010\"],\n  \"stockAudioPrompts\": [\"Warm indie piano 96 BPM\"],\n  \"preferredMusicId\": \"warm_piano.mp3\",\n  \"directorNote\": \"Lead with emotion.\",\n  \"beats\": [\n    {{\"title\": \"01 · Cold Hook\", \"timeRange\": \"0:00–0:03\", \"pacingNote\": \"Fast open\", \"audioCue\": \"Piano swell\", \"clipIds\": [\"FAKE_HALLUCINATED.MP4\", \"C0020.MP4\"]}},\n    {{\"title\": \"02 · Core Quote\", \"timeRange\": \"0:03–0:15\", \"pacingNote\": \"Hold on speaker\", \"audioCue\": \"Duck -22dB\", \"clipIds\": [\"{}\"]}}\n  ]\n}}\n```",
+            v1.id
+        );
+
+        let slice = extract_json_object(&raw_llm).unwrap();
+        let draft: LlmBlueprintDraft = serde_json::from_str(slice).unwrap();
+        let validated = apply_validated_llm_draft(
+            draft,
+            baseline,
+            &[v1.clone(), v2.clone()],
+            &[m1.clone()],
+            "Local LLM (gemma3:4b)".to_string(),
+            vec!["C0020.MP4".to_string()],
+        );
+
+        assert_eq!(validated.summary, "Punchy custom recap");
+        assert_eq!(validated.beats.len(), 2);
+        // Hallucinated FAKE_HALLUCINATED.MP4 must be stripped; C0020.MP4 resolved cleanly!
+        assert_eq!(validated.beats[0].recommended_clips.len(), 1);
+        assert_eq!(validated.beats[0].recommended_clips[0].id, v2.id);
+        assert_eq!(validated.beats[1].recommended_clips[0].id, v1.id);
+        assert_eq!(validated.chapter_markers.len(), 2);
+        assert_eq!(validated.chapter_markers[0].title, "01 · Cold Hook");
+        assert_eq!(validated.vision_clips_seen, vec!["C0020.MP4".to_string()]);
+    }
+
+    #[test]
+    fn base64_and_vision_model_detection_work_accurately() {
+        assert_eq!(base64_encode(b"QuickShelf"), "UXVpY2tTaGVsZg==");
+        assert_eq!(base64_encode(b"ab"), "YWI=");
+        assert!(is_vision_capable_model("gemma3:4b"));
+        assert!(is_vision_capable_model("qwen2.5vl:7b"));
+        assert!(!is_vision_capable_model("qwen2.5:7b"));
     }
 }

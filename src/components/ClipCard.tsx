@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Image as ImageIcon,
   Loader2,
+  Mic,
   Music,
   Palette,
   Pause,
@@ -38,12 +39,20 @@ function formatRes(w: number, h: number): string {
   if (longEdge >= 7600) return "8K";
   if (longEdge >= 3800) return "4K";
   if (longEdge >= 1900) return "1080p";
-  if (longEdge > 0) return `${w}x${h}`;
+  if (longEdge > 0) return `${w}×${h}`;
   return "";
 }
 
 function isRasterImage(filename: string): boolean {
   return /\.(png|jpe?g|webp|svg)$/i.test(filename);
+}
+
+function roleDotColor(role: string): string {
+  if (role === "A-Roll" || role === "Dialogue_VO") return "bg-sky-400";
+  if (role === "B-Roll" || role === "Music") return "bg-emerald-400";
+  if (role === "SFX") return "bg-gold";
+  if (role === "Dud") return "bg-crimson";
+  return "bg-stone";
 }
 
 export function ClipCard({
@@ -107,17 +116,6 @@ export function ClipCard({
     }
   };
 
-  const roleBadgeClass =
-    displayRole === "A-Roll" || displayRole === "Dialogue_VO"
-      ? "bg-sky-950/85 text-sky-300 border-sky-500/30"
-      : displayRole === "B-Roll" || displayRole === "Music"
-        ? "bg-emerald-950/85 text-emerald-300 border-emerald-500/30"
-        : displayRole === "SFX"
-          ? "bg-violet-950/85 text-violet-300 border-violet-500/30"
-          : displayRole === "Dud"
-            ? "bg-amber-950/85 text-amber-300 border-amber-500/30"
-            : "bg-zinc-900/90 text-zinc-300 border-zinc-700";
-
   const specsLine =
     clip.mediaType === "video"
       ? [
@@ -131,13 +129,19 @@ export function ClipCard({
       : clip.mediaType === "audio"
         ? [
             clip.bpm > 0 ? `${clip.bpm} BPM` : "",
-            clip.codec ? clip.codec.toUpperCase() : "AUDIO",
+            clip.codec ? clip.codec.toUpperCase() : "Audio",
             clip.audioChannels === 1 ? "Mono" : clip.audioChannels >= 2 ? "Stereo" : "",
             clip.sampleRate > 0 ? `${Math.round(clip.sampleRate / 1000)}kHz` : "",
           ]
             .filter(Boolean)
             .join(" · ")
-        : clip.mediaType.toUpperCase();
+        : clip.mediaType === "doc"
+          ? "Brief / Doc"
+          : clip.mediaType === "lut"
+            ? "3D LUT"
+            : clip.mediaType === "project"
+              ? "Resolve Project"
+              : "Graphic";
 
   return (
     <div
@@ -147,15 +151,18 @@ export function ClipCard({
         e.stopPropagation();
         onOpenLightbox?.(clip);
       }}
-      className={`group relative flex flex-col rounded-lg border transition-all cursor-pointer select-none overflow-hidden ${
+      className={`group relative flex flex-col rounded-[3px] border transition-colors duration-150 cursor-pointer select-none overflow-hidden ${
         selected
-          ? "border-zinc-200 bg-zinc-900 ring-1 ring-zinc-200/30"
-          : "border-zinc-800/80 bg-zinc-900/40 hover:border-zinc-700 hover:bg-zinc-900/75"
+          ? "border-bone/75 bg-raised"
+          : "border-[rgba(239,238,232,0.10)] bg-surface hover:border-[rgba(239,238,232,0.24)] hover:bg-[#161619]"
       } ${isDud ? "opacity-55 hover:opacity-85" : ""}`}
     >
-      {/* Visual / Audio Viewport */}
+      {/* Subtle cinema selection tally bar */}
+      {selected && <div className="absolute inset-x-0 top-0 z-20 h-[2px] bg-crimson" />}
+
+      {/* Media Viewport — The Frame Is The Hero */}
       <div
-        className="relative aspect-video w-full bg-zinc-950 overflow-hidden"
+        className="relative aspect-video w-full bg-obsidian overflow-hidden"
         onMouseEnter={() => setHovering(true)}
         onMouseLeave={() => {
           setHovering(false);
@@ -174,13 +181,13 @@ export function ClipCard({
               }}
             />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-zinc-950 text-zinc-600">
-              <Loader2 className={`h-4 w-4 ${queued ? "animate-spin text-zinc-500" : ""}`} />
-              <span className="text-[10px]">{queued ? "Loading preview..." : "Waiting..."}</span>
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-obsidian text-ash">
+              <Loader2 className={`h-4 w-4 ${queued ? "animate-spin text-stone" : ""}`} />
+              <span className="font-mono text-[10px]">{queued ? "Decoding Rec.709" : "Queued"}</span>
             </div>
           )
         ) : clip.mediaType === "audio" ? (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 bg-gradient-to-br from-zinc-900/90 to-zinc-950">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 px-4 bg-[#0f0f11]">
             <audio
               ref={audioRef}
               src={directAssetUrl}
@@ -190,11 +197,11 @@ export function ClipCard({
             <button
               type="button"
               onClick={toggleInlineAudio}
-              title={audioPlaying ? "Pause audio" : "Quick audition audio"}
-              className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
+              title={audioPlaying ? "Pause audio" : "Audition audio"}
+              className={`flex h-9 w-9 items-center justify-center rounded-[3px] border transition-colors ${
                 audioPlaying
-                  ? "border-zinc-200 bg-zinc-100 text-zinc-950"
-                  : "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500 hover:bg-zinc-800"
+                  ? "border-bone bg-bone text-obsidian"
+                  : "border-[rgba(239,238,232,0.18)] bg-surface text-bone hover:border-bone/50"
               }`}
             >
               {audioPlaying ? (
@@ -213,15 +220,15 @@ export function ClipCard({
                   .map((v, idx) => (
                     <span
                       key={idx}
-                      className={`w-[2px] rounded-full transition-colors ${
-                        audioPlaying ? "bg-zinc-200" : "bg-zinc-600"
+                      className={`w-[2px] rounded-[1px] transition-colors ${
+                        audioPlaying ? "bg-crimson" : "bg-stone/50"
                       }`}
-                      style={{ height: `${Math.max(15, v)}%` }}
+                      style={{ height: `${Math.max(14, v)}%` }}
                     />
                   ))}
               </div>
             ) : clip.artistOrAlbum ? (
-              <span className="max-w-[85%] truncate text-[10px] text-zinc-400">
+              <span className="max-w-[85%] truncate text-[11px] text-stone">
                 {clip.artistOrAlbum}
               </span>
             ) : null}
@@ -234,59 +241,51 @@ export function ClipCard({
             className="h-full w-full object-cover"
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-zinc-950 text-zinc-500">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#0f0f11] text-ash">
             {clip.mediaType === "lut" ? (
-              <Palette className="h-5 w-5" />
+              <Palette className="h-4 w-4 text-stone" />
             ) : clip.mediaType === "project" ? (
-              <FileCode2 className="h-5 w-5" />
+              <FileCode2 className="h-4 w-4 text-stone" />
             ) : clip.mediaType === "graphic" ? (
-              <ImageIcon className="h-5 w-5" />
+              <ImageIcon className="h-4 w-4 text-stone" />
             ) : (
-              <FileText className="h-5 w-5" />
+              <FileText className="h-4 w-4 text-stone" />
             )}
-            <span className="text-[10px] uppercase tracking-wider text-zinc-600">
-              {clip.mediaType}
-            </span>
+            <span className="font-mono text-[10px] text-ash">{specsLine}</span>
           </div>
         )}
 
-        {/* Top-left bucket, offline, & color-coded role pill */}
-        <div className="absolute top-2 left-2 flex items-center gap-1">
-          {clip.isOffline && (
-            <span className="rounded border border-rose-500/40 bg-rose-950/90 px-1.5 py-0.5 text-[10px] font-medium text-rose-200 backdrop-blur-sm">
+        {/* Quiet Top-Left Classification Marker (Role dot or Offline) */}
+        <div className="absolute top-2 left-2 flex items-center gap-1.5">
+          {clip.isOffline ? (
+            <span className="flex items-center gap-1.5 rounded-[2px] bg-obsidian/85 px-1.5 py-0.5 font-mono text-[10px] text-crimson border border-crimson/40">
+              <span className="h-1.5 w-1.5 rounded-full bg-crimson" />
               Offline
             </span>
-          )}
-          {clip.bucket !== "inbox" && (
-            <span className="rounded bg-zinc-950/85 px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase text-zinc-300 backdrop-blur-sm">
-              {clip.bucket}
-            </span>
-          )}
-          {displayRole && (
-            <span
-              className={`rounded border px-1.5 py-0.5 text-[10px] font-medium backdrop-blur-sm ${roleBadgeClass}`}
-            >
+          ) : displayRole ? (
+            <span className="flex items-center gap-1.5 rounded-[2px] bg-obsidian/82 px-1.5 py-0.5 font-mono text-[10px] text-bone border border-[rgba(239,238,232,0.12)]">
+              <span className={`h-1.5 w-1.5 rounded-full ${roleDotColor(displayRole)}`} />
               {displayRole.replace("_", " ")}
             </span>
-          )}
+          ) : null}
         </div>
 
-        {/* Top-right duration or semantic similarity */}
+        {/* Quiet Top-Right Timecode / AI Score */}
         <div className="absolute top-2 right-2 flex items-center gap-1">
           {clip.similarityScore !== null && clip.similarityScore !== undefined && (
-            <span className="rounded bg-zinc-100/95 px-1.5 py-0.5 text-[10px] font-mono font-medium text-zinc-950">
+            <span className="rounded-[2px] bg-bone px-1.5 py-0.5 font-mono text-[10px] font-medium text-obsidian tabular">
               {Math.round(clip.similarityScore * 100)}%
             </span>
           )}
           {clip.durationSec > 0 && (
-            <span className="rounded bg-zinc-950/85 px-1.5 py-0.5 text-[10px] font-mono text-zinc-300 backdrop-blur-sm">
+            <span className="rounded-[2px] bg-obsidian/82 px-1.5 py-0.5 font-mono text-[10px] text-bone/90 tabular">
               {formatDuration(clip.durationSec)}
             </span>
           )}
         </div>
 
-        {/* Bottom-right quick hover actions */}
-        <div className="absolute right-2 bottom-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        {/* Bottom-Right Quick Hover Controls */}
+        <div className="absolute right-2 bottom-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
           {onOpenLightbox && (
             <button
               type="button"
@@ -294,8 +293,8 @@ export function ClipCard({
                 e.stopPropagation();
                 onOpenLightbox(clip);
               }}
-              title="Play / Inspect (Space or Double-click)"
-              className="rounded bg-zinc-950/85 p-1.5 text-zinc-200 hover:bg-zinc-100 hover:text-zinc-950 backdrop-blur-sm"
+              title="Inspect & Play (Space)"
+              className="rounded-[2px] bg-obsidian/90 border border-[rgba(239,238,232,0.18)] p-1.5 text-bone hover:bg-bone hover:text-obsidian transition-colors"
             >
               <Play className="h-3 w-3 fill-current" />
             </button>
@@ -307,11 +306,9 @@ export function ClipCard({
                 e.stopPropagation();
                 onQuickToggleDud(clip);
               }}
-              title={isDud ? "Restore as usable" : "Mark as Dud / Reject (D)"}
-              className={`rounded bg-zinc-950/85 p-1.5 backdrop-blur-sm ${
-                isDud
-                  ? "text-amber-300 hover:bg-amber-500/30"
-                  : "text-zinc-300 hover:bg-amber-500/20 hover:text-amber-300"
+              title={isDud ? "Restore clip" : "Quarantine as Dud (D)"}
+              className={`rounded-[2px] bg-obsidian/90 border border-[rgba(239,238,232,0.18)] p-1.5 transition-colors ${
+                isDud ? "text-crimson border-crimson/50" : "text-stone hover:text-crimson"
               }`}
             >
               <Ban className="h-3 w-3" />
@@ -319,57 +316,72 @@ export function ClipCard({
           )}
         </div>
 
-        {/* Hover scrub hairline for videos */}
+        {/* Hover scrub frame hairline (crimson playhead cue) */}
         {hovering && clip.mediaType === "video" && stripUrl && (
-          <div className="absolute inset-x-0 bottom-0 h-0.5 bg-zinc-800">
+          <div className="absolute inset-x-0 bottom-0 h-[2px] bg-obsidian/80">
             <div
-              className="h-full bg-zinc-200 transition-all duration-75"
+              className="h-full bg-crimson transition-[width] duration-75"
               style={{ width: `${((frameIndex + 1) / 4) * 100}%` }}
             />
           </div>
         )}
       </div>
 
-      {/* Minimal metadata footer */}
-      <div className="flex flex-col gap-1 px-2.5 py-2">
+      {/* Contact-Sheet Metadata Footer */}
+      <div className="flex flex-col gap-1 px-2.5 py-2 border-t border-[rgba(239,238,232,0.07)]">
         <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-xs font-medium text-zinc-200" title={clip.originalFilename}>
+          <span
+            className="truncate text-xs font-medium text-bone"
+            title={clip.originalFilename}
+          >
             {clip.originalFilename}
           </span>
-          {onReveal && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onReveal(clip.currentPath);
-              }}
-              title="Reveal in Explorer"
-              className="opacity-0 group-hover:opacity-100 rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-opacity"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-            </button>
-          )}
+          <div className="flex items-center gap-1 shrink-0">
+            {clip.transcript && clip.mediaType !== "doc" && (
+              <span title="Has Whisper speech transcript">
+                <Mic className="h-3 w-3 text-ash" />
+              </span>
+            )}
+            {onReveal && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onReveal(clip.currentPath);
+                }}
+                title="Reveal file in Explorer"
+                className="opacity-0 group-hover:opacity-100 rounded-[2px] p-0.5 text-stone hover:text-bone transition-opacity"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center justify-between text-[11px] text-zinc-500">
+        <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-ash tabular">
           <span className="truncate">{specsLine}</span>
           {clip.rating > 0 && (
-            <span className="flex items-center gap-0.5 text-zinc-300">
-              <Star className="h-2.5 w-2.5 fill-zinc-300" />
+            <span className="flex items-center gap-0.5 text-gold shrink-0">
+              <Star className="h-2.5 w-2.5 fill-gold text-gold" />
               {clip.rating}
             </span>
           )}
         </div>
 
-        {(clip.projectOrTopic || clip.tags.length > 0 || clip.aiTags.length > 0) && (
-          <div className="flex items-center gap-1.5 pt-0.5 overflow-hidden">
+        {(clip.bucket !== "inbox" || clip.projectOrTopic || clip.tags.length > 0 || clip.aiTags.length > 0) && (
+          <div className="flex items-center gap-1.5 pt-0.5 overflow-hidden text-[10px]">
+            {clip.bucket !== "inbox" && (
+              <span className="shrink-0 font-mono text-stone capitalize">
+                {clip.bucket}
+              </span>
+            )}
             {clip.projectOrTopic && (
-              <span className="truncate rounded bg-zinc-800/80 px-1.5 py-0.5 text-[10px] text-zinc-300">
+              <span className="truncate rounded-[2px] bg-raised px-1.5 py-0.5 text-bone/85 border border-[rgba(239,238,232,0.08)]">
                 {clip.projectOrTopic}
               </span>
             )}
             {(clip.tags.length > 0 ? clip.tags : clip.aiTags).slice(0, 2).map((tag) => (
-              <span key={tag} className="truncate text-[10px] text-zinc-500">
+              <span key={tag} className="truncate font-mono text-ash">
                 #{tag}
               </span>
             ))}

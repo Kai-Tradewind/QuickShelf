@@ -117,6 +117,17 @@ pub struct AppSettings {
     pub llm_endpoint: String,
     #[serde(default)]
     pub llm_model: String,
+    #[serde(default = "default_llm_creativity")]
+    pub llm_creativity: f32,
+    #[serde(default = "default_true")]
+    pub use_vision_filmstrips: bool,
+}
+
+fn default_llm_creativity() -> f32 {
+    0.6
+}
+fn default_true() -> bool {
+    true
 }
 
 fn default_client_raw() -> String {
@@ -170,6 +181,8 @@ impl Default for AppSettings {
             resolve_template_path: String::new(),
             llm_endpoint: default_llm_endpoint(),
             llm_model: String::new(),
+            llm_creativity: default_llm_creativity(),
+            use_vision_filmstrips: true,
         }
     }
 }
@@ -424,6 +437,8 @@ pub struct BrainstormResponse {
     pub stock_audio_prompts: Vec<String>,
     pub brief_highlights: Vec<String>,
     pub llm_notes: Option<String>,
+    #[serde(default)]
+    pub vision_clips_seen: Vec<String>,
     pub ordered_clip_ids: Vec<String>,
     pub chapter_markers: Vec<ResolveChapterMarker>,
 }
@@ -435,4 +450,39 @@ pub struct LocalLlmStatus {
     pub endpoint: String,
     pub detected_models: Vec<String>,
     pub active_model: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrainstormChatMessage {
+    pub role: String, // "user" | "assistant"
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrainstormChatRequest {
+    pub history: Vec<BrainstormChatMessage>,
+    pub current_blueprint: Option<BrainstormResponse>,
+    pub clip_ids: Vec<String>,
+    pub project_name: Option<String>,
+    pub edit_style: String,
+    pub user_message: String,
+    #[serde(default)]
+    pub apply_to_blueprint: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrainstormChatResponse {
+    pub reply: String,
+    pub updated_blueprint: Option<BrainstormResponse>,
+    pub engine_used: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaPullResult {
+    pub model: String,
+    pub status: String,
 }

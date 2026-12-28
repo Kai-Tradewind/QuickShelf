@@ -14,11 +14,11 @@ use audio_ai::AudioAiEngine;
 use chrono::Utc;
 use db::Database;
 use models::{
-    AiStatus, AppSettings, AudioMatchRequest, AudioMatchResponse, BrainstormRequest,
-    BrainstormResponse, CleanupEmptyResult, ClipMetaPatch, ClipRecord, DriveRelinkResult,
-    DryRunPlan, DuplicateGroup, LibraryQuery, LocalLlmStatus, MoveBatchSummary, QuickstartRequest,
-    QuickstartResult, RemovableDriveInfo, ResolveExportRequest, ResolveExportResult,
-    ToolchainStatus,
+    AiStatus, AppSettings, AudioMatchRequest, AudioMatchResponse, BrainstormChatRequest,
+    BrainstormChatResponse, BrainstormRequest, BrainstormResponse, CleanupEmptyResult,
+    ClipMetaPatch, ClipRecord, DriveRelinkResult, DryRunPlan, DuplicateGroup, LibraryQuery,
+    LocalLlmStatus, MoveBatchSummary, OllamaPullResult, QuickstartRequest, QuickstartResult,
+    RemovableDriveInfo, ResolveExportRequest, ResolveExportResult, ToolchainStatus,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -745,6 +745,78 @@ async fn probe_local_llm(state: State<'_, AppState>) -> Result<LocalLlmStatus, S
 }
 
 #[tauri::command]
+async fn pull_ollama_model(
+    state: State<'_, AppState>,
+    model_name: String,
+) -> Result<OllamaPullResult, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            db.get_settings().map_err(|e| e.to_string())?
+        };
+        brainstorm::pull_ollama_model(&settings.llm_endpoint, &model_name)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn chat_brainstorm(
+    state: State<'_, AppState>,
+    req: BrainstormChatRequest,
+) -> Result<BrainstormChatResponse, String> {
+    let db_arc = Arc::clone(&state.db);
+    let audio_ai_arc = Arc::clone(&state.audio_ai);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (context_clips, all_audio, audio_embs, settings) = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            let settings = db.get_settings().map_err(|e| e.to_string())?;
+            let all_clips = db.get_all_clips().map_err(|e| e.to_string())?;
+            let all_audio: Vec<ClipRecord> = all_clips
+                .iter()
+                .filter(|c| c.media_type == "audio")
+                .cloned()
+                .collect();
+
+            let context_clips: Vec<ClipRecord> = if !req.clip_ids.is_empty() {
+                req.clip_ids
+                    .iter()
+                    .filter_map(|id| db.get_clip_by_id(id).ok())
+                    .collect()
+            } else if let Some(ref proj) = req.project_name {
+                if !proj.trim().is_empty() {
+                    db.get_clips_by_project(proj).unwrap_or_default()
+                } else {
+                    all_clips.into_iter().take(60).collect()
+                }
+            } else {
+                all_clips.into_iter().take(60).collect()
+            };
+
+            let a_embs: HashMap<String, Vec<f32>> = db
+                .get_embeddings_by_modality("audio")
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .collect();
+            (context_clips, all_audio, a_embs, settings)
+        };
+
+        let mut audio_eng = audio_ai_arc.lock().map_err(|e| e.to_string())?;
+        Ok(brainstorm::chat_brainstorm(
+            &context_clips,
+            &all_audio,
+            &audio_embs,
+            Some(&mut audio_eng),
+            &settings,
+            &req,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn match_audio_for_vibe(
     state: State<'_, AppState>,
     req: AudioMatchRequest,
@@ -997,6 +1069,8 @@ pub fn run() {
             transcribe_clip,
             analyze_clip,
             probe_local_llm,
+            pull_ollama_model,
+            chat_brainstorm,
             match_audio_for_vibe,
             generate_edit_blueprint,
             list_removable_drives,

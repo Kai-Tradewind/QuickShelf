@@ -64,21 +64,21 @@ export function DryRunModal({ plan, executing, onCancel, onConfirm }: DryRunModa
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-6">
-      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
+      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <FolderTree className="h-4 w-4 text-zinc-400 shrink-0" />
+        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <FolderTree className="h-4 w-4 text-crimson shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-sm font-medium text-zinc-100">Folder Tree Dry-Run</h2>
-              <p className="text-xs text-zinc-500 truncate">{plan.destinationRoot}</p>
+              <h2 className="font-display text-2xl leading-none text-bone">Folder Tree Dry-Run</h2>
+              <p className="mt-1 font-mono text-[11px] text-ash truncate">{plan.destinationRoot}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onCancel}
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            className="rounded-[3px] p-1 text-stone hover:bg-raised hover:text-bone transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
@@ -255,15 +255,15 @@ export function DryRunModal({ plan, executing, onCancel, onConfirm }: DryRunModa
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-zinc-800/80 px-5 py-3.5">
-          <span className="text-[11px] text-zinc-500">
-            Original filenames preserved for DaVinci Resolve · 1-click Undo logged
+        <div className="flex items-center justify-between border-t border-[rgba(239,238,232,0.10)] bg-obsidian px-5 py-3.5">
+          <span className="text-[11px] text-ash">
+            Original camera filenames preserved for Resolve relinking · Full Undo logged
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onCancel}
-              className="rounded-md border border-zinc-800 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-900"
+              className="rounded-[3px] border border-[rgba(239,238,232,0.14)] px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
             >
               Cancel
             </button>
@@ -271,12 +271,12 @@ export function DryRunModal({ plan, executing, onCancel, onConfirm }: DryRunModa
               type="button"
               disabled={executing || plan.movableCount === 0}
               onClick={onConfirm}
-              className="flex items-center gap-1.5 rounded-md bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
+              className="flex items-center gap-1.5 rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-40 transition-colors"
             >
               <Check className="h-3.5 w-3.5" />
               {executing
-                ? "Moving..."
-                : `Move ${plan.movableCount} Clip${plan.movableCount === 1 ? "" : "s"}`}
+                ? "Moving Files"
+                : `Move ${plan.movableCount} File${plan.movableCount === 1 ? "" : "s"}`}
             </button>
           </div>
         </div>

@@ -144,6 +144,10 @@ impl Database {
                 "resolve_template_path" => settings.resolve_template_path = row.1,
                 "llm_endpoint" => settings.llm_endpoint = row.1,
                 "llm_model" => settings.llm_model = row.1,
+                "llm_creativity" => {
+                    settings.llm_creativity = row.1.parse::<f32>().unwrap_or(0.6).clamp(0.1, 1.0);
+                }
+                "use_vision_filmstrips" => settings.use_vision_filmstrips = row.1 == "true",
                 _ => {}
             }
         }
@@ -199,6 +203,11 @@ impl Database {
             ),
             ("llm_endpoint", settings.llm_endpoint.clone()),
             ("llm_model", settings.llm_model.clone()),
+            ("llm_creativity", settings.llm_creativity.to_string()),
+            (
+                "use_vision_filmstrips",
+                settings.use_vision_filmstrips.to_string(),
+            ),
         ];
 
         for (k, v) in pairs {

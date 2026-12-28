@@ -89,6 +89,8 @@ export interface AppSettings {
   resolveTemplatePath: string;
   llmEndpoint: string;
   llmModel: string;
+  llmCreativity: number;
+  useVisionFilmstrips: boolean;
 }
 
 export interface ToolchainStatus {
@@ -283,6 +285,7 @@ export interface BrainstormResponse {
   stockAudioPrompts: string[];
   briefHighlights: string[];
   llmNotes: string | null;
+  visionClipsSeen: string[];
   orderedClipIds: string[];
   chapterMarkers: ResolveChapterMarker[];
 }
@@ -292,4 +295,30 @@ export interface LocalLlmStatus {
   endpoint: string;
   detectedModels: string[];
   activeModel: string;
+}
+
+export interface BrainstormChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface BrainstormChatRequest {
+  history: BrainstormChatMessage[];
+  currentBlueprint: BrainstormResponse | null;
+  clipIds: string[];
+  projectName?: string | null;
+  editStyle: string;
+  userMessage: string;
+  applyToBlueprint: boolean;
+}
+
+export interface BrainstormChatResponse {
+  reply: string;
+  updatedBlueprint: BrainstormResponse | null;
+  engineUsed: string;
+}
+
+export interface OllamaPullResult {
+  model: string;
+  status: string;
 }

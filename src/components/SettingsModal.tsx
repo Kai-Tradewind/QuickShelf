@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
@@ -52,6 +52,32 @@ export function SettingsModal({
   const [showCustomTemplates, setShowCustomTemplates] = useState(false);
   const [llmProbe, setLlmProbe] = useState<LocalLlmStatus | null>(null);
   const [probingLlm, setProbingLlm] = useState(false);
+  const [pullingModel, setPullingModel] = useState<string | null>(null);
+  const [pullStatus, setPullStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .probeLocalLlm()
+      .then((res) => setLlmProbe(res))
+      .catch(() => {});
+  }, []);
+
+  const handlePullModel = async (modelName: string) => {
+    setPullingModel(modelName);
+    setPullStatus(`Pulling ${modelName} via Ollama (first download takes 1–3 min)...`);
+    try {
+      await onSave(draft);
+      await api.pullOllamaModel(modelName);
+      const res = await api.probeLocalLlm();
+      setLlmProbe(res);
+      setDraft((d) => ({ ...d, llmModel: modelName }));
+      setPullStatus(`Ready: ${modelName} installed on Ollama.`);
+    } catch (e) {
+      setPullStatus(String(e));
+    } finally {
+      setPullingModel(null);
+    }
+  };
 
   const pickDestination = async () => {
     const selected = await open({
@@ -117,14 +143,17 @@ export function SettingsModal({
   }C0042.MP4`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-6">
-      <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl">
-        <div className="flex shrink-0 items-center justify-between border-b border-zinc-800/80 px-5 py-4">
-          <h2 className="text-sm font-medium text-zinc-100">Settings</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
+      <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+          <div>
+            <span className="block font-mono text-[10px] text-ash">Workspace Configuration</span>
+            <h2 className="font-display text-2xl leading-none text-bone">Settings</h2>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            className="rounded-[3px] p-1 text-stone hover:bg-raised hover:text-bone transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
@@ -520,29 +549,109 @@ export function SettingsModal({
               Ollama or LM Studio server on your RTX 5050 for deeper editorial brainstorming.
             </p>
             <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={draft.llmEndpoint}
-                onChange={(e) => setDraft({ ...draft, llmEndpoint: e.target.value })}
-                placeholder="http://127.0.0.1:11434"
-                className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
-              />
-              <input
-                type="text"
-                value={draft.llmModel}
-                onChange={(e) => setDraft({ ...draft, llmModel: e.target.value })}
-                placeholder="Auto-detect model (e.g. llama3.2)"
-                className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
-              />
+              <div className="space-y-0.5">
+                <label className="text-[10px] text-zinc-500">Server Endpoint</label>
+                <input
+                  type="text"
+                  value={draft.llmEndpoint}
+                  onChange={(e) => setDraft({ ...draft, llmEndpoint: e.target.value })}
+                  placeholder="http://127.0.0.1:11434"
+                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+                />
+              </div>
+              <div className="space-y-0.5">
+                <label className="text-[10px] text-zinc-500">Active Model</label>
+                {llmProbe && llmProbe.detectedModels.length > 0 ? (
+                  <select
+                    value={draft.llmModel || llmProbe.activeModel}
+                    onChange={(e) => setDraft({ ...draft, llmModel: e.target.value })}
+                    className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                  >
+                    {llmProbe.detectedModels.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={draft.llmModel}
+                    onChange={(e) => setDraft({ ...draft, llmModel: e.target.value })}
+                    placeholder="Auto-detect (e.g. gemma3:4b)"
+                    className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+                  />
+                )}
+              </div>
             </div>
-            <button
-              type="button"
-              disabled={probingLlm}
-              onClick={handleTestLlm}
-              className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1 text-[11px] text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
-            >
-              {probingLlm ? "Testing..." : "Test Local LLM Connection"}
-            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <span className="text-[11px] text-zinc-400">Creativity</span>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    [0.35, "Focused"],
+                    [0.6, "Balanced"],
+                    [0.8, "Creative"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => setDraft({ ...draft, llmCreativity: val })}
+                    className={`rounded border px-2 py-0.5 text-[10px] transition-colors ${
+                      Math.abs((draft.llmCreativity ?? 0.6) - val) < 0.08
+                        ? "border-zinc-300 bg-zinc-800 text-zinc-100"
+                        : "border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center justify-between cursor-pointer">
+              <span className="text-zinc-300">
+                Attach Rec.709 Hero filmstrips for vision models (e.g. gemma3:4b)
+              </span>
+              <input
+                type="checkbox"
+                checked={draft.useVisionFilmstrips ?? true}
+                onChange={(e) => setDraft({ ...draft, useVisionFilmstrips: e.target.checked })}
+                className="accent-zinc-200"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <button
+                type="button"
+                disabled={probingLlm}
+                onClick={handleTestLlm}
+                className="rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+              >
+                {probingLlm ? "Testing..." : "Test Connection"}
+              </button>
+              <button
+                type="button"
+                disabled={pullingModel !== null}
+                onClick={() => handlePullModel("gemma3:4b")}
+                className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-900 disabled:opacity-40"
+                title="3.3 GB · Fast + Multimodal Vision (sees your filmstrips)"
+              >
+                {pullingModel === "gemma3:4b" ? "Pulling..." : "Pull gemma3:4b (Vision)"}
+              </button>
+              <button
+                type="button"
+                disabled={pullingModel !== null}
+                onClick={() => handlePullModel("qwen2.5:7b")}
+                className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-900 disabled:opacity-40"
+                title="4.7 GB · Best structured JSON & copy on RTX 5050"
+              >
+                {pullingModel === "qwen2.5:7b" ? "Pulling..." : "Pull qwen2.5:7b"}
+              </button>
+            </div>
+            {pullStatus && <p className="text-[10px] text-zinc-400">{pullStatus}</p>}
           </div>
 
           {/* Toolchain status + optional custom FFmpeg paths */}
@@ -599,11 +708,11 @@ export function SettingsModal({
           </div>
         </div>
 
-        <div className="flex shrink-0 justify-end gap-2 border-t border-zinc-800/80 px-5 py-3.5">
+        <div className="flex shrink-0 justify-end gap-2 border-t border-[rgba(239,238,232,0.10)] bg-obsidian px-5 py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-zinc-800 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-900"
+            className="rounded-[3px] border border-[rgba(239,238,232,0.14)] px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
           >
             Cancel
           </button>
@@ -611,9 +720,9 @@ export function SettingsModal({
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="rounded-md bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
+            className="rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-40 transition-colors"
           >
-            {saving ? "Saving..." : "Save"}
+            {saving ? "Saving" : "Save Settings"}
           </button>
         </div>
       </div>
