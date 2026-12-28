@@ -3,11 +3,15 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   Check,
   Clapperboard,
+  CopyCheck,
+  FolderMinus,
   FolderPlus,
   FolderTree,
   Grid2x2,
   Grid3x3,
   HardDrive,
+  History,
+  Mic,
   Play,
   Search,
   Settings,
@@ -15,15 +19,18 @@ import {
   Square,
   Star,
   Undo2,
+  Wand2,
   XCircle,
 } from "lucide-react";
 import { api } from "./api";
 import { ClipCard } from "./components/ClipCard";
 import { ClipLightbox } from "./components/ClipLightbox";
+import { CreativeStudio } from "./components/CreativeStudio";
 import { DryRunModal } from "./components/DryRunModal";
 import { QuickstartModal } from "./components/QuickstartModal";
 import { ResolveExportModal } from "./components/ResolveExportModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { DriveRelinkModal, DuplicatesModal, MoveHistoryModal } from "./components/ToolsModals";
 import type {
   AiStatus,
   AppSettings,
@@ -32,6 +39,7 @@ import type {
   DryRunPlan,
   MoveBatchSummary,
   QuickstartResult,
+  ResolveChapterMarker,
   ToolchainStatus,
 } from "./types";
 
@@ -46,18 +54,28 @@ function isClipDud(c: ClipRecord): boolean {
 }
 
 export function App() {
-  const [view, setView] = useState<"stage" | "library">("stage");
+  const [view, setView] = useState<"stage" | "library" | "studio">("stage");
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [toolchain, setToolchain] = useState<ToolchainStatus | null>(null);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [existingProjects, setExistingProjects] = useState<string[]>([]);
   const [downloadingAi, setDownloadingAi] = useState(false);
   const [downloadingClap, setDownloadingClap] = useState(false);
+  const [downloadingWhisper, setDownloadingWhisper] = useState(false);
   const [analyzingProgress, setAnalyzingProgress] = useState<{ done: number; total: number } | null>(null);
   const abortAnalysisRef = useRef(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showQuickstart, setShowQuickstart] = useState(false);
   const [showResolveExport, setShowResolveExport] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [showDuplicates, setShowDuplicates] = useState(false);
+  const [showDriveRelink, setShowDriveRelink] = useState(false);
+  const [blueprintExport, setBlueprintExport] = useState<{
+    clips: ClipRecord[];
+    name: string;
+    markers: ResolveChapterMarker[];
+  } | null>(null);
+  const [overrideLightboxClip, setOverrideLightboxClip] = useState<ClipRecord | null>(null);
 
   // Stage state
   const [sourceFolder, setSourceFolder] = useState<string>("");
@@ -87,6 +105,7 @@ export function App() {
   const [filterRole, setFilterRole] = useState("all");
   const [filterOrientation, setFilterOrientation] = useState("all");
   const [filterFps, setFilterFps] = useState("all");
+  const [filterBpm, setFilterBpm] = useState("all");
   const [filterMinRating, setFilterMinRating] = useState(0);
 
   // Inspector state
@@ -176,6 +195,7 @@ export function App() {
         role: filterRole,
         orientation: filterOrientation,
         fpsBucket: filterFps,
+        bpmBucket: filterBpm,
         minRating: filterMinRating,
         onlyOrganized: false,
         semantic: semanticMode,
@@ -192,6 +212,7 @@ export function App() {
     filterRole,
     filterOrientation,
     filterFps,
+    filterBpm,
     filterMinRating,
     notify,
   ]);
@@ -334,6 +355,77 @@ export function App() {
     }
   };
 
+  const handleDownloadWhisper = async () => {
+    setDownloadingWhisper(true);
+    try {
+      const status = await api.downloadWhisperModels();
+      setAiStatus(status);
+      notify("Local Whisper speech transcription model downloaded and ready");
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setDownloadingWhisper(false);
+    }
+  };
+
+  const handleTranscribeClip = async (clip: ClipRecord) => {
+    if (!aiStatus?.whisperModelsReady && clip.mediaType !== "doc") {
+      setShowSettings(true);
+      notify("Download Whisper Speech AI (~43 MB) in Settings first");
+      return;
+    }
+    try {
+      const updated = await api.transcribeClip(clip.id);
+      syncUpdatedClips([updated]);
+      setOverrideLightboxClip((prev) => (prev?.id === updated.id ? updated : prev));
+      const status = await api.getAiStatus();
+      setAiStatus(status);
+      notify(
+        updated.transcript
+          ? `Transcribed ${updated.originalFilename}`
+          : `No clear speech detected in ${updated.originalFilename}`
+      );
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleCleanupEmptyFolders = async () => {
+    const target = sourceFolder || settings?.destinationRoot;
+    if (!target) return;
+    try {
+      const res = await api.cleanupEmptyFolders(target);
+      notify(
+        res.removedCount > 0
+          ? `Cleaned ${res.removedCount} empty folder${res.removedCount === 1 ? "" : "s"}`
+          : "No empty folders found"
+      );
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleExportBlueprintToResolve = async (
+    clipIds: string[],
+    timelineName: string,
+    markers: ResolveChapterMarker[]
+  ) => {
+    try {
+      const all = await api.queryLibrary({ onlyOrganized: false });
+      const byId = new Map(all.map((c) => [c.id, c]));
+      const ordered = clipIds
+        .map((id) => byId.get(id))
+        .filter((c): c is ClipRecord => Boolean(c));
+      if (ordered.length === 0) {
+        notify("No clips available to export from this blueprint");
+        return;
+      }
+      setBlueprintExport({ clips: ordered, name: timelineName, markers });
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
   const handleQuickstartCompleted = (res: QuickstartResult) => {
     setShowQuickstart(false);
     setView("stage");
@@ -370,7 +462,8 @@ export function App() {
   const handleAnalyzeClips = async (clipsToAnalyze: ClipRecord[]) => {
     const analyzable = clipsToAnalyze.filter((c) => {
       if (c.mediaType === "video") return Boolean(aiStatus?.modelsReady);
-      if (c.mediaType === "audio") return Boolean(aiStatus?.clapModelsReady);
+      if (c.mediaType === "audio") return true; // Always extracts waveform + BPM, and CLAP if downloaded
+      if (c.mediaType === "doc") return !c.transcript;
       return false;
     });
     if (analyzable.length === 0) {
@@ -682,7 +775,8 @@ export function App() {
     () => (lightboxClipId ? activeList.findIndex((c) => c.id === lightboxClipId) : -1),
     [lightboxClipId, activeList]
   );
-  const lightboxClip = lightboxIndex >= 0 ? activeList[lightboxIndex] : null;
+  const lightboxClip =
+    lightboxIndex >= 0 ? activeList[lightboxIndex] : overrideLightboxClip;
 
   const gridColsClass = compactGrid
     ? "grid-cols-3 gap-2.5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
@@ -698,30 +792,44 @@ export function App() {
         <div className="flex items-center gap-4">
           <span className="text-xs font-semibold tracking-tight text-zinc-100">QuickShelf</span>
           <div className="flex items-center gap-1 rounded-lg bg-zinc-900/80 p-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              setView("stage");
-              setSelectedIds(new Set());
-            }}
-            className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-              view === "stage" ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            Stage
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setView("library");
-              setSelectedIds(new Set());
-            }}
-            className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-              view === "library" ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            Library
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setView("stage");
+                setSelectedIds(new Set());
+              }}
+              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                view === "stage" ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Stage
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setView("library");
+                setSelectedIds(new Set());
+              }}
+              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                view === "library"
+                  ? "bg-zinc-800 text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Library
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("studio")}
+              className={`flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                view === "studio"
+                  ? "bg-zinc-800 text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Wand2 className="h-3 w-3" />
+              Studio
+            </button>
           </div>
         </div>
 
@@ -736,7 +844,7 @@ export function App() {
             Quickstart / SD
           </button>
 
-          {activeList.length > 0 && (
+          {activeList.length > 0 && view !== "studio" && (
             <button
               type="button"
               onClick={() => setShowResolveExport(true)}
@@ -747,6 +855,24 @@ export function App() {
               Export Resolve
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setShowDuplicates(true)}
+            className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+            title="Find duplicate files & near-identical visual takes"
+          >
+            <CopyCheck className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowHistory(true)}
+            className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+            title="Move History & Multi-Step Undo"
+          >
+            <History className="h-3.5 w-3.5" />
+          </button>
 
           {lastBatch && (
             <button
@@ -872,6 +998,16 @@ export function App() {
                       </button>
                     )}
 
+                    <button
+                      type="button"
+                      onClick={handleCleanupEmptyFolders}
+                      title="Safely remove empty subdirectories in current folder"
+                      className="flex items-center gap-1 rounded border border-zinc-800 px-2 py-1 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                    >
+                      <FolderMinus className="h-3.5 w-3.5" />
+                      Clean Empty
+                    </button>
+
                     <select
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as SortKey)}
@@ -975,6 +1111,18 @@ export function App() {
               </>
             )}
           </main>
+        ) : view === "studio" ? (
+          <CreativeStudio
+            existingProjects={existingProjects}
+            selectedClips={selectedClips}
+            onOpenLightbox={(c) => {
+              setOverrideLightboxClip(c);
+              setLightboxClipId(c.id);
+            }}
+            onReveal={(p) => api.revealInExplorer(p)}
+            onExportBlueprintToResolve={handleExportBlueprintToResolve}
+            onNotify={notify}
+          />
         ) : (
           /* Library View */
           <main className="flex flex-1 flex-col overflow-hidden">
@@ -1090,6 +1238,17 @@ export function App() {
               </select>
 
               <select
+                value={filterBpm}
+                onChange={(e) => setFilterBpm(e.target.value)}
+                className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 focus:outline-none"
+              >
+                <option value="all">Any BPM</option>
+                <option value="slow">&lt;95 Slow</option>
+                <option value="mid">95–120 Mid</option>
+                <option value="upbeat">120+ Upbeat</option>
+              </select>
+
+              <select
                 value={filterMinRating}
                 onChange={(e) => setFilterMinRating(Number(e.target.value))}
                 className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 focus:outline-none"
@@ -1099,6 +1258,15 @@ export function App() {
                 <option value={4}>4+ ★</option>
                 <option value={5}>5 ★</option>
               </select>
+
+              <button
+                type="button"
+                onClick={() => setShowDriveRelink(true)}
+                title="Relink moved external drive letters (e.g. F:\ → G:\)"
+                className="rounded-md border border-zinc-800 px-2 py-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+              >
+                Relink Drive
+              </button>
 
               <span className="ml-auto text-zinc-500">
                 {libraryClips.length} clip{libraryClips.length === 1 ? "" : "s"}
@@ -1379,6 +1547,48 @@ export function App() {
                     </div>
                   )}
 
+                  {/* Speech Transcript / Brief Text + Quick Actions */}
+                  {(primaryClip.mediaType === "video" ||
+                    primaryClip.mediaType === "audio" ||
+                    primaryClip.mediaType === "doc") && (
+                    <div className="rounded-md border border-zinc-800/70 bg-zinc-900/40 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="flex items-center gap-1 text-zinc-400">
+                          <Mic className="h-3 w-3" />
+                          {primaryClip.mediaType === "doc" ? "Indexed Brief" : "Speech Transcript"}
+                        </span>
+                        {primaryClip.mediaType !== "doc" && (
+                          <button
+                            type="button"
+                            onClick={() => handleTranscribeClip(primaryClip)}
+                            className="text-[10px] text-zinc-300 hover:text-white"
+                          >
+                            {primaryClip.transcript ? "Re-run" : "Transcribe"}
+                          </button>
+                        )}
+                      </div>
+                      {primaryClip.transcript ? (
+                        <p className="max-h-24 overflow-y-auto text-[10px] text-zinc-300 leading-relaxed">
+                          {primaryClip.transcript}
+                        </p>
+                      ) : (
+                        <p className="text-[10px] text-zinc-500">
+                          Not transcribed yet. Click Transcribe to search dialogue &amp; feed quotes
+                          into Studio.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setView("studio")}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/60 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                  >
+                    <Wand2 className="h-3 w-3" />
+                    Brainstorm Audio &amp; Edit in Studio
+                  </button>
+
                   {/* Atomic Multi-Select Tags */}
                   <div className="space-y-2">
                     <label className="text-[11px] text-zinc-500">
@@ -1446,9 +1656,12 @@ export function App() {
       {lightboxClip && (
         <ClipLightbox
           clip={lightboxClip}
-          index={lightboxIndex}
-          total={activeList.length}
-          onClose={() => setLightboxClipId(null)}
+          index={lightboxIndex >= 0 ? lightboxIndex : 0}
+          total={lightboxIndex >= 0 ? activeList.length : 1}
+          onClose={() => {
+            setLightboxClipId(null);
+            setOverrideLightboxClip(null);
+          }}
           onPrev={() => {
             if (lightboxIndex > 0) setLightboxClipId(activeList[lightboxIndex - 1].id);
           }}
@@ -1457,6 +1670,7 @@ export function App() {
               setLightboxClipId(activeList[lightboxIndex + 1].id);
           }}
           onPatch={handleSinglePatch}
+          onTranscribe={handleTranscribeClip}
           onReveal={(p) => api.revealInExplorer(p)}
         />
       )}
@@ -1482,12 +1696,69 @@ export function App() {
       )}
 
       {/* Phase 3: DaVinci Resolve FCPXML Export Modal */}
-      {showResolveExport && (
+      {(showResolveExport || blueprintExport) && (
         <ResolveExportModal
-          clips={selectedClips.length > 0 ? selectedClips : activeList}
-          defaultName={primaryClip?.projectOrTopic || "Selects_Timeline"}
-          onClose={() => setShowResolveExport(false)}
+          clips={
+            blueprintExport
+              ? blueprintExport.clips
+              : selectedClips.length > 0
+                ? selectedClips
+                : activeList
+          }
+          defaultName={
+            blueprintExport ? blueprintExport.name : primaryClip?.projectOrTopic || "Selects_Timeline"
+          }
+          chapterMarkers={blueprintExport?.markers}
+          onClose={() => {
+            setShowResolveExport(false);
+            setBlueprintExport(null);
+          }}
           onReveal={(p) => api.revealInExplorer(p)}
+        />
+      )}
+
+      {/* Move History & Multi-Step Undo Modal */}
+      {showHistory && (
+        <MoveHistoryModal
+          onClose={() => setShowHistory(false)}
+          onUndone={async (reverted) => {
+            notify(`Restored ${reverted} clip${reverted === 1 ? "" : "s"}`);
+            const lb = await api.getLastBatch();
+            setLastBatch(lb);
+            if (sourceFolder) {
+              setStagedClips(await api.scanFolder(sourceFolder));
+            }
+            if (view === "library") loadLibrary();
+          }}
+        />
+      )}
+
+      {/* Duplicate & Near-Duplicate Finder Modal */}
+      {showDuplicates && (
+        <DuplicatesModal
+          clipIds={view === "stage" && stagedClips.length > 0 ? stagedClips.map((c) => c.id) : undefined}
+          onClose={() => setShowDuplicates(false)}
+          onMarkDud={async (clip) => {
+            await handleSinglePatch(clip.id, { aiRole: "Dud", status: "reject" });
+            notify(`Marked ${clip.originalFilename} as Dud`);
+          }}
+          onOpenLightbox={(clip) => {
+            setShowDuplicates(false);
+            setOverrideLightboxClip(clip);
+            setLightboxClipId(clip.id);
+          }}
+          onReveal={(p) => api.revealInExplorer(p)}
+        />
+      )}
+
+      {/* External Drive Letter Relink Modal */}
+      {showDriveRelink && (
+        <DriveRelinkModal
+          onClose={() => setShowDriveRelink(false)}
+          onRelinked={(count) => {
+            notify(`Relinked ${count} library clip path${count === 1 ? "" : "s"}`);
+            if (view === "library") loadLibrary();
+          }}
         />
       )}
 
@@ -1499,8 +1770,10 @@ export function App() {
           aiStatus={aiStatus}
           downloadingAi={downloadingAi}
           downloadingClap={downloadingClap}
+          downloadingWhisper={downloadingWhisper}
           onDownloadAi={handleDownloadAi}
           onDownloadClap={handleDownloadClap}
+          onDownloadWhisper={handleDownloadWhisper}
           onResetMismatchedAi={handleResetMismatchedAi}
           onClose={() => setShowSettings(false)}
           onSave={handleSaveSettings}

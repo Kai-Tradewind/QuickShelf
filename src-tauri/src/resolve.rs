@@ -92,6 +92,10 @@ pub fn export_fcpxml(
             skipped_count += 1;
             continue;
         }
+        if req.selects_min_rating > 0 && clip.media_type == "video" && clip.rating < req.selects_min_rating {
+            skipped_count += 1;
+            continue;
+        }
         match clip.media_type.as_str() {
             "video" => video_clips.push(clip),
             "audio" => audio_clips.push(clip),
@@ -271,6 +275,43 @@ pub fn export_fcpxml(
         req.timeline_name.trim()
     });
 
+    // Optional Creative Studio beat chapter markers attached to the timeline spine
+    let mut chapter_xml = String::new();
+    for marker in &req.chapter_markers {
+        let m_frames = sec_to_frames(marker.offset_sec.max(0.0), tl_num, tl_den);
+        let m_start = format_rational(m_frames, tl_num, tl_den);
+        let m_dur = format!("{}/{}s", tl_num, tl_den);
+        let val = xml_escape(&marker.title);
+        let note = xml_escape(&marker.note);
+        chapter_xml.push_str(&format!(
+            "                        <chapter-marker start=\"{m_start}\" duration=\"{m_dur}\" value=\"{val}\" note=\"{note}\"/>\n"
+        ));
+    }
+
+    // Optional Selects Bin smart-collection event references so Resolve imports clips into an organized bin too
+    let mut bin_clips_xml = String::new();
+    if req.export_mode == "selects_bin" {
+        let mut r_idx = 2usize;
+        for clip in &video_clips {
+            let res_id = format!("r{}", r_idx);
+            r_idx += 1;
+            let dur_sec = if clip.duration_sec > 0.1 { clip.duration_sec } else { 5.0 };
+            let frames = sec_to_frames(dur_sec, tl_num, tl_den);
+            let dur_rat = format_rational(frames, tl_num, tl_den);
+            let name = xml_escape(&clip.original_filename);
+            let kw_val = xml_escape(if clip.rating >= 4 {
+                "Hero Selects"
+            } else if !clip.ai_role.is_empty() {
+                &clip.ai_role
+            } else {
+                "Selects"
+            });
+            bin_clips_xml.push_str(&format!(
+                "            <asset-clip ref=\"{res_id}\" name=\"{name}\" start=\"0/1s\" duration=\"{dur_rat}\" format=\"r1\">\n                <keyword start=\"0/1s\" duration=\"{dur_rat}\" value=\"{kw_val}\"/>\n            </asset-clip>\n"
+            ));
+        }
+    }
+
     let xml = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE fcpxml>
@@ -279,10 +320,10 @@ pub fn export_fcpxml(
 {resources_xml}    </resources>
     <library>
         <event name="{timeline_name}">
-            <project name="{timeline_name}">
+{bin_clips_xml}            <project name="{timeline_name}">
                 <sequence format="r1" duration="{seq_dur_rat}" tcStart="0/1s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
                     <spine>
-{spine_xml}                    </spine>
+{chapter_xml}{spine_xml}                    </spine>
                 </sequence>
             </project>
         </event>
@@ -347,6 +388,9 @@ mod tests {
             transcript: String::new(),
             ai_analyzed: true,
             similarity_score: None,
+            bpm: 0,
+            waveform_peaks: Vec::new(),
+            is_offline: false,
         }
     }
 
@@ -367,6 +411,13 @@ mod tests {
             timeline_fps: 23.976,
             include_duds: false,
             group_by_role: true,
+            selects_min_rating: 4,
+            export_mode: "selects_bin".to_string(),
+            chapter_markers: vec![crate::models::ResolveChapterMarker {
+                title: "HOOK".to_string(),
+                offset_sec: 0.0,
+                note: "Fast opening visual".to_string(),
+            }],
         };
 
         let res = export_fcpxml(&clips, &req).unwrap();
@@ -382,6 +433,8 @@ mod tests {
         assert!(xml.find("C0001.MP4").unwrap() < xml.find("C0002.MP4").unwrap());
         assert!(xml.contains("Golden Hour"));
         assert!(xml.contains("lane=\"-2\""));
+        assert!(xml.contains("<chapter-marker"));
+        assert!(xml.contains("Hero Selects"));
 
         let _ = std::fs::remove_file(&out_file);
     }

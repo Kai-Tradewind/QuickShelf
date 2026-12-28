@@ -1,30 +1,36 @@
 mod ai;
 mod audio_ai;
+mod brainstorm;
 mod db;
 mod media;
 mod models;
 mod organizer;
 mod quickstart;
 mod resolve;
+mod whisper_ai;
 
 use ai::AiEngine;
 use audio_ai::AudioAiEngine;
 use chrono::Utc;
 use db::Database;
 use models::{
-    AiStatus, AppSettings, ClipMetaPatch, ClipRecord, DryRunPlan, LibraryQuery, MoveBatchSummary,
-    QuickstartRequest, QuickstartResult, RemovableDriveInfo, ResolveExportRequest,
-    ResolveExportResult, ToolchainStatus,
+    AiStatus, AppSettings, AudioMatchRequest, AudioMatchResponse, BrainstormRequest,
+    BrainstormResponse, CleanupEmptyResult, ClipMetaPatch, ClipRecord, DriveRelinkResult,
+    DryRunPlan, DuplicateGroup, LibraryQuery, LocalLlmStatus, MoveBatchSummary, QuickstartRequest,
+    QuickstartResult, RemovableDriveInfo, ResolveExportRequest, ResolveExportResult,
+    ToolchainStatus,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::State;
+use whisper_ai::WhisperEngine;
 
 struct AppState {
     db: Arc<Mutex<Database>>,
     ai: Arc<Mutex<AiEngine>>,
     audio_ai: Arc<Mutex<AudioAiEngine>>,
+    whisper: Arc<Mutex<WhisperEngine>>,
     cache_dir: PathBuf,
 }
 
@@ -140,6 +146,32 @@ async fn generate_video_proxy(
 }
 
 #[tauri::command]
+async fn extract_audio_features(
+    state: State<'_, AppState>,
+    clip_id: String,
+) -> Result<ClipRecord, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (clip, settings) = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            let clip = db.get_clip_by_id(&clip_id).map_err(|e| e.to_string())?;
+            let settings = db.get_settings().map_err(|e| e.to_string())?;
+            (clip, settings)
+        };
+        if clip.media_type != "audio" {
+            return Ok(clip);
+        }
+        let pcm = media::extract_audio_pcm_48k_mono(Path::new(&clip.current_path), &settings)?;
+        let (peaks, bpm) = media::compute_audio_waveform_and_bpm(&pcm, clip.duration_sec);
+        let db = db_arc.lock().map_err(|e| e.to_string())?;
+        db.save_clip_audio_features(&clip_id, bpm, &peaks)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn update_clip_meta(
     state: State<'_, AppState>,
     clip_id: String,
@@ -235,11 +267,87 @@ fn get_last_batch(state: State<'_, AppState>) -> Result<Option<MoveBatchSummary>
 }
 
 #[tauri::command]
+fn list_move_batches(state: State<'_, AppState>) -> Result<Vec<MoveBatchSummary>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.list_move_batches(40).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn undo_last_batch(state: State<'_, AppState>) -> Result<usize, String> {
     let db_arc = Arc::clone(&state.db);
     tauri::async_runtime::spawn_blocking(move || {
         let db = db_arc.lock().map_err(|e| e.to_string())?;
         organizer::undo_last_batch(&db)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn undo_batch_by_id(state: State<'_, AppState>, batch_id: String) -> Result<usize, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = db_arc.lock().map_err(|e| e.to_string())?;
+        organizer::undo_batch_by_id(&db, &batch_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn cleanup_empty_folders(folder_path: String) -> Result<CleanupEmptyResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        organizer::cleanup_empty_folders(Path::new(&folder_path))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn relink_drive_prefix(
+    state: State<'_, AppState>,
+    old_prefix: String,
+    new_prefix: String,
+) -> Result<DriveRelinkResult, String> {
+    let new_trim = new_prefix.trim();
+    if !new_trim.is_empty() && !Path::new(new_trim).exists() {
+        return Err(format!(
+            "Target drive/path '{}' does not currently exist on this PC.",
+            new_trim
+        ));
+    }
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let updated_count = db
+        .relink_drive_prefix(&old_prefix, &new_prefix)
+        .map_err(|e| e.to_string())?;
+    Ok(DriveRelinkResult {
+        updated_count,
+        old_prefix,
+        new_prefix,
+    })
+}
+
+#[tauri::command]
+async fn find_duplicate_clips(
+    state: State<'_, AppState>,
+    clip_ids: Option<Vec<String>>,
+) -> Result<Vec<DuplicateGroup>, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = db_arc.lock().map_err(|e| e.to_string())?;
+        let clips = match clip_ids {
+            Some(ids) if !ids.is_empty() => ids
+                .iter()
+                .filter_map(|id| db.get_clip_by_id(id).ok())
+                .collect(),
+            _ => db.get_all_clips().map_err(|e| e.to_string())?,
+        };
+        let vision_embs: HashMap<String, Vec<f32>> = db
+            .get_embeddings_by_modality("vision")
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .collect();
+        Ok(organizer::find_duplicate_clips(&clips, &vision_embs))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -278,7 +386,9 @@ async fn query_library(
             if search_video && clips.iter().any(|c| c.media_type == "video") {
                 let vision_ready = {
                     let eng = ai_arc.lock().map_err(|e| e.to_string())?;
-                    eng.vision_path().exists() && eng.text_path().exists() && eng.tokenizer_path().exists()
+                    eng.vision_path().exists()
+                        && eng.text_path().exists()
+                        && eng.tokenizer_path().exists()
                 };
                 if vision_ready {
                     let query_emb = {
@@ -338,6 +448,16 @@ async fn query_library(
                 }
             }
 
+            // 3. Also surface exact transcript / brief hits during AI search!
+            let lower_q = trimmed.to_lowercase();
+            for clip in &mut clips {
+                if !clip.transcript.is_empty() && clip.transcript.to_lowercase().contains(&lower_q)
+                {
+                    let prev = clip.similarity_score.unwrap_or(0.0);
+                    clip.similarity_score = Some(prev.max(0.88));
+                }
+            }
+
             clips.retain(|c| c.similarity_score.map(|s| s >= 0.14).unwrap_or(false));
             clips.sort_by(|a, b| {
                 b.similarity_score
@@ -357,13 +477,16 @@ fn build_ai_status(
     db: &Database,
     engine: &AiEngine,
     audio_engine: &AudioAiEngine,
+    whisper_engine: &WhisperEngine,
 ) -> Result<AiStatus, String> {
     let (analyzed_vid, total_vid, analyzed_aud, total_aud) =
         db.count_ai_stats().map_err(|e| e.to_string())?;
+    let transcribed_count = db.count_transcribed().unwrap_or(0);
     let expected_dim = engine.expected_embedding_dim();
     let mismatched = db
         .count_mismatched_embeddings(expected_dim)
         .map_err(|e| e.to_string())?;
+    let settings = db.get_settings().unwrap_or_default();
     Ok(engine.status(
         analyzed_vid,
         total_vid,
@@ -372,6 +495,12 @@ fn build_ai_status(
         audio_engine.provider_label().to_string(),
         analyzed_aud,
         total_aud,
+        whisper_engine.models_ready(),
+        whisper_engine.provider_label().to_string(),
+        transcribed_count,
+        settings.llm_endpoint,
+        settings.llm_model,
+        false,
     ))
 }
 
@@ -380,7 +509,8 @@ fn get_ai_status(state: State<'_, AppState>) -> Result<AiStatus, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
     let engine = state.ai.lock().map_err(|e| e.to_string())?;
     let audio_engine = state.audio_ai.lock().map_err(|e| e.to_string())?;
-    build_ai_status(&db, &engine, &audio_engine)
+    let whisper_engine = state.whisper.lock().map_err(|e| e.to_string())?;
+    build_ai_status(&db, &engine, &audio_engine, &whisper_engine)
 }
 
 #[tauri::command]
@@ -398,6 +528,7 @@ fn reset_mismatched_ai(state: State<'_, AppState>) -> Result<usize, String> {
 async fn download_ai_models(state: State<'_, AppState>) -> Result<AiStatus, String> {
     let ai_arc = Arc::clone(&state.ai);
     let audio_ai_arc = Arc::clone(&state.audio_ai);
+    let whisper_arc = Arc::clone(&state.whisper);
     let db_arc = Arc::clone(&state.db);
     tauri::async_runtime::spawn_blocking(move || {
         {
@@ -407,7 +538,8 @@ async fn download_ai_models(state: State<'_, AppState>) -> Result<AiStatus, Stri
         let db = db_arc.lock().map_err(|e| e.to_string())?;
         let engine = ai_arc.lock().map_err(|e| e.to_string())?;
         let audio_engine = audio_ai_arc.lock().map_err(|e| e.to_string())?;
-        build_ai_status(&db, &engine, &audio_engine)
+        let whisper_engine = whisper_arc.lock().map_err(|e| e.to_string())?;
+        build_ai_status(&db, &engine, &audio_engine, &whisper_engine)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -417,6 +549,7 @@ async fn download_ai_models(state: State<'_, AppState>) -> Result<AiStatus, Stri
 async fn download_clap_models(state: State<'_, AppState>) -> Result<AiStatus, String> {
     let ai_arc = Arc::clone(&state.ai);
     let audio_ai_arc = Arc::clone(&state.audio_ai);
+    let whisper_arc = Arc::clone(&state.whisper);
     let db_arc = Arc::clone(&state.db);
     tauri::async_runtime::spawn_blocking(move || {
         {
@@ -426,7 +559,66 @@ async fn download_clap_models(state: State<'_, AppState>) -> Result<AiStatus, St
         let db = db_arc.lock().map_err(|e| e.to_string())?;
         let engine = ai_arc.lock().map_err(|e| e.to_string())?;
         let audio_engine = audio_ai_arc.lock().map_err(|e| e.to_string())?;
-        build_ai_status(&db, &engine, &audio_engine)
+        let whisper_engine = whisper_arc.lock().map_err(|e| e.to_string())?;
+        build_ai_status(&db, &engine, &audio_engine, &whisper_engine)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn download_whisper_models(state: State<'_, AppState>) -> Result<AiStatus, String> {
+    let ai_arc = Arc::clone(&state.ai);
+    let audio_ai_arc = Arc::clone(&state.audio_ai);
+    let whisper_arc = Arc::clone(&state.whisper);
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let whisper_engine = whisper_arc.lock().map_err(|e| e.to_string())?;
+            whisper_engine.download_models()?;
+        }
+        let db = db_arc.lock().map_err(|e| e.to_string())?;
+        let engine = ai_arc.lock().map_err(|e| e.to_string())?;
+        let audio_engine = audio_ai_arc.lock().map_err(|e| e.to_string())?;
+        let whisper_engine = whisper_arc.lock().map_err(|e| e.to_string())?;
+        build_ai_status(&db, &engine, &audio_engine, &whisper_engine)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn transcribe_clip(state: State<'_, AppState>, clip_id: String) -> Result<ClipRecord, String> {
+    let db_arc = Arc::clone(&state.db);
+    let whisper_arc = Arc::clone(&state.whisper);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (clip, settings) = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            let clip = db.get_clip_by_id(&clip_id).map_err(|e| e.to_string())?;
+            let settings = db.get_settings().map_err(|e| e.to_string())?;
+            (clip, settings)
+        };
+
+        if clip.media_type == "doc" {
+            let text = media::extract_document_text(Path::new(&clip.current_path));
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            return db
+                .save_clip_transcript(&clip_id, &text, false)
+                .map_err(|e| e.to_string());
+        }
+
+        if !matches!(clip.media_type.as_str(), "video" | "audio") {
+            return Ok(clip);
+        }
+
+        let pcm_16k = media::extract_audio_pcm_16k_mono(Path::new(&clip.current_path), &settings)?;
+        let transcript = {
+            let mut w = whisper_arc.lock().map_err(|e| e.to_string())?;
+            w.transcribe_pcm_16k_mono(&pcm_16k)?
+        };
+        let db = db_arc.lock().map_err(|e| e.to_string())?;
+        db.save_clip_transcript(&clip_id, &transcript, true)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -448,26 +640,51 @@ async fn analyze_clip(state: State<'_, AppState>, clip_id: String) -> Result<Cli
 
         if clip.media_type == "audio" {
             let pcm = media::extract_audio_pcm_48k_mono(Path::new(&clip.current_path), &settings)?;
-            let (embedding, ai_tags, ai_role, ai_summary) = {
-                let mut a_eng = audio_ai_arc.lock().map_err(|e| e.to_string())?;
-                a_eng.analyze_pcm(&pcm)?
+            let (peaks, bpm) = media::compute_audio_waveform_and_bpm(&pcm, clip.duration_sec);
+            {
+                let db = db_arc.lock().map_err(|e| e.to_string())?;
+                let _ = db.save_clip_audio_features(&clip_id, bpm, &peaks);
+            }
+
+            let clap_ready = {
+                let a_eng = audio_ai_arc.lock().map_err(|e| e.to_string())?;
+                a_eng.models_ready()
             };
-            let db = db_arc.lock().map_err(|e| e.to_string())?;
-            return db
-                .save_clip_ai_analysis(
-                    &clip_id,
-                    &ai_tags,
-                    &ai_summary,
-                    &ai_role,
-                    &embedding,
-                    "audio",
-                    &Utc::now().to_rfc3339(),
-                )
-                .map_err(|e| e.to_string());
+            if clap_ready {
+                let (embedding, ai_tags, ai_role, ai_summary) = {
+                    let mut a_eng = audio_ai_arc.lock().map_err(|e| e.to_string())?;
+                    a_eng.analyze_pcm(&pcm)?
+                };
+                let db = db_arc.lock().map_err(|e| e.to_string())?;
+                return db
+                    .save_clip_ai_analysis(
+                        &clip_id,
+                        &ai_tags,
+                        &ai_summary,
+                        &ai_role,
+                        &embedding,
+                        "audio",
+                        &Utc::now().to_rfc3339(),
+                    )
+                    .map_err(|e| e.to_string());
+            } else {
+                let db = db_arc.lock().map_err(|e| e.to_string())?;
+                return db.get_clip_by_id(&clip_id).map_err(|e| e.to_string());
+            }
+        }
+
+        if clip.media_type == "doc" {
+            if clip.transcript.trim().is_empty() {
+                let text = media::extract_document_text(Path::new(&clip.current_path));
+                let db = db_arc.lock().map_err(|e| e.to_string())?;
+                return db
+                    .save_clip_transcript(&clip_id, &text, false)
+                    .map_err(|e| e.to_string());
+            }
+            return Ok(clip);
         }
 
         if clip.media_type != "video" {
-            // Non-media assets (LUTs, docs, projects) don't need CLIP/CLAP inference
             return Ok(clip);
         }
 
@@ -505,6 +722,152 @@ async fn analyze_clip(state: State<'_, AppState>, clip_id: String) -> Result<Cli
             &Utc::now().to_rfc3339(),
         )
         .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn probe_local_llm(state: State<'_, AppState>) -> Result<LocalLlmStatus, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            db.get_settings().map_err(|e| e.to_string())?
+        };
+        Ok(brainstorm::probe_local_llm(
+            &settings.llm_endpoint,
+            &settings.llm_model,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn match_audio_for_vibe(
+    state: State<'_, AppState>,
+    req: AudioMatchRequest,
+) -> Result<AudioMatchResponse, String> {
+    let db_arc = Arc::clone(&state.db);
+    let audio_ai_arc = Arc::clone(&state.audio_ai);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (context_videos, all_audio, audio_embs) = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            let all_clips = db.get_all_clips().map_err(|e| e.to_string())?;
+            let all_audio: Vec<ClipRecord> = all_clips
+                .iter()
+                .filter(|c| c.media_type == "audio")
+                .cloned()
+                .collect();
+
+            let context_videos: Vec<ClipRecord> = if !req.clip_ids.is_empty() {
+                req.clip_ids
+                    .iter()
+                    .filter_map(|id| db.get_clip_by_id(id).ok())
+                    .filter(|c| c.media_type == "video")
+                    .collect()
+            } else if let Some(ref proj) = req.project_name {
+                if !proj.trim().is_empty() {
+                    db.get_clips_by_project(proj)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|c| c.media_type == "video")
+                        .collect()
+                } else {
+                    all_clips
+                        .iter()
+                        .filter(|c| c.media_type == "video")
+                        .take(40)
+                        .cloned()
+                        .collect()
+                }
+            } else {
+                all_clips
+                    .iter()
+                    .filter(|c| c.media_type == "video")
+                    .take(40)
+                    .cloned()
+                    .collect()
+            };
+
+            let embs: HashMap<String, Vec<f32>> = db
+                .get_embeddings_by_modality("audio")
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .collect();
+            (context_videos, all_audio, embs)
+        };
+
+        let mut audio_eng = audio_ai_arc.lock().map_err(|e| e.to_string())?;
+        Ok(brainstorm::recommend_audio_for_context(
+            &context_videos,
+            &all_audio,
+            &audio_embs,
+            Some(&mut audio_eng),
+            &req,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn generate_edit_blueprint(
+    state: State<'_, AppState>,
+    req: BrainstormRequest,
+) -> Result<BrainstormResponse, String> {
+    let db_arc = Arc::clone(&state.db);
+    let audio_ai_arc = Arc::clone(&state.audio_ai);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (context_clips, all_audio, vision_embs, audio_embs, settings) = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            let settings = db.get_settings().map_err(|e| e.to_string())?;
+            let all_clips = db.get_all_clips().map_err(|e| e.to_string())?;
+            let all_audio: Vec<ClipRecord> = all_clips
+                .iter()
+                .filter(|c| c.media_type == "audio")
+                .cloned()
+                .collect();
+
+            let context_clips: Vec<ClipRecord> = if !req.clip_ids.is_empty() {
+                req.clip_ids
+                    .iter()
+                    .filter_map(|id| db.get_clip_by_id(id).ok())
+                    .collect()
+            } else if let Some(ref proj) = req.project_name {
+                if !proj.trim().is_empty() {
+                    db.get_clips_by_project(proj).unwrap_or_default()
+                } else {
+                    all_clips.into_iter().take(60).collect()
+                }
+            } else {
+                all_clips.into_iter().take(60).collect()
+            };
+
+            let v_embs: HashMap<String, Vec<f32>> = db
+                .get_embeddings_by_modality("vision")
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .collect();
+            let a_embs: HashMap<String, Vec<f32>> = db
+                .get_embeddings_by_modality("audio")
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .collect();
+            (context_clips, all_audio, v_embs, a_embs, settings)
+        };
+
+        let mut audio_eng = audio_ai_arc.lock().map_err(|e| e.to_string())?;
+        Ok(brainstorm::generate_edit_blueprint(
+            &context_clips,
+            &all_audio,
+            &vision_embs,
+            &audio_embs,
+            Some(&mut audio_eng),
+            &settings,
+            &req,
+        ))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -577,6 +940,7 @@ pub fn run() {
     let cache_dir = base_dir.join("cache");
     let models_dir = base_dir.join("models");
     let clap_dir = models_dir.join("clap");
+    let whisper_dir = models_dir.join("whisper");
 
     let db = Database::open(&db_path).expect("Failed to open local SQLite database");
     let initial_settings = db.get_settings().unwrap_or_default();
@@ -592,6 +956,7 @@ pub fn run() {
         &initial_settings.ryzen_ai_python,
     );
     let audio_ai = AudioAiEngine::new(clap_dir);
+    let whisper = WhisperEngine::new(whisper_dir);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -599,6 +964,7 @@ pub fn run() {
             db: Arc::new(Mutex::new(db)),
             ai: Arc::new(Mutex::new(ai)),
             audio_ai: Arc::new(Mutex::new(audio_ai)),
+            whisper: Arc::new(Mutex::new(whisper)),
             cache_dir,
         })
         .invoke_handler(tauri::generate_handler![
@@ -608,6 +974,7 @@ pub fn run() {
             scan_folder,
             generate_preview,
             generate_video_proxy,
+            extract_audio_features,
             update_clip_meta,
             bulk_update_clips,
             get_distinct_projects,
@@ -615,13 +982,23 @@ pub fn run() {
             compute_dry_run,
             execute_organize,
             get_last_batch,
+            list_move_batches,
             undo_last_batch,
+            undo_batch_by_id,
+            cleanup_empty_folders,
+            relink_drive_prefix,
+            find_duplicate_clips,
             query_library,
             get_ai_status,
             reset_mismatched_ai,
             download_ai_models,
             download_clap_models,
+            download_whisper_models,
+            transcribe_clip,
             analyze_clip,
+            probe_local_llm,
+            match_audio_for_vibe,
+            generate_edit_blueprint,
             list_removable_drives,
             run_project_quickstart,
             export_resolve_fcpxml,

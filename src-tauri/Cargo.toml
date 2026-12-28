@@ -28,3 +28,4 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
 ureq = "2"
 rustfft = "6"
+flate2 = "1"

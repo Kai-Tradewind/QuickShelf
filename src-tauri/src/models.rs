@@ -31,13 +31,20 @@ pub struct ClipRecord {
     pub organized: bool,
     pub created_at: String,
     pub organized_at: Option<String>,
-    // Phase 2: Local AI fields (CLIP for video, CLAP for audio)
+    // Phase 2: Local AI fields (CLIP for video, CLAP for audio, Whisper/Docs for text)
     pub ai_tags: Vec<String>,
     pub ai_summary: String,
     pub ai_role: String, // Video: "A-Roll" | "B-Roll" | "Dud" | "Export"; Audio: "SFX" | "Music" | "Dialogue_VO"
     pub transcript: String,
     pub ai_analyzed: bool,
     pub similarity_score: Option<f32>,
+    // Audio analysis & offline drive status
+    #[serde(default)]
+    pub bpm: i32,
+    #[serde(default)]
+    pub waveform_peaks: Vec<u8>,
+    #[serde(default)]
+    pub is_offline: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +67,14 @@ pub struct AiStatus {
     pub clap_provider: String,
     pub audio_analyzed_count: usize,
     pub total_audio_clips: usize,
+    // Local Whisper Speech-to-Text status
+    pub whisper_models_ready: bool,
+    pub whisper_provider: String,
+    pub transcribed_count: usize,
+    // Optional Local LLM (Ollama / LM Studio) status for Creative Studio
+    pub llm_endpoint: String,
+    pub llm_model: String,
+    pub llm_available: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,6 +93,55 @@ pub struct AppSettings {
     pub dud_handling: String, // "subfolder" | "skip"
     pub include_fps_subfolders: bool,
     pub split_multiday_footage: bool,
+    // Customizable folder template names & Resolve starter template
+    #[serde(default = "default_client_raw")]
+    pub client_raw_folder: String,
+    #[serde(default = "default_client_audio")]
+    pub client_audio_folder: String,
+    #[serde(default = "default_client_graphics")]
+    pub client_graphics_folder: String,
+    #[serde(default = "default_client_project")]
+    pub client_project_folder: String,
+    #[serde(default = "default_client_exports")]
+    pub client_exports_folder: String,
+    #[serde(default = "default_client_docs")]
+    pub client_docs_folder: String,
+    #[serde(default = "default_duds_folder")]
+    pub duds_folder: String,
+    #[serde(default)]
+    pub extra_project_folders: String,
+    #[serde(default)]
+    pub resolve_template_path: String,
+    // Optional Local LLM (Ollama / LM Studio) for Creative Brainstorming
+    #[serde(default = "default_llm_endpoint")]
+    pub llm_endpoint: String,
+    #[serde(default)]
+    pub llm_model: String,
+}
+
+fn default_client_raw() -> String {
+    "01_RAW".to_string()
+}
+fn default_client_audio() -> String {
+    "02_Audio".to_string()
+}
+fn default_client_graphics() -> String {
+    "03_Graphics_LUTs".to_string()
+}
+fn default_client_project() -> String {
+    "04_Project".to_string()
+}
+fn default_client_exports() -> String {
+    "05_Exports".to_string()
+}
+fn default_client_docs() -> String {
+    "00_Docs".to_string()
+}
+fn default_duds_folder() -> String {
+    "99_Duds_Review".to_string()
+}
+fn default_llm_endpoint() -> String {
+    "http://127.0.0.1:11434".to_string()
 }
 
 impl Default for AppSettings {
@@ -95,6 +159,17 @@ impl Default for AppSettings {
             dud_handling: "subfolder".to_string(),
             include_fps_subfolders: true,
             split_multiday_footage: true,
+            client_raw_folder: default_client_raw(),
+            client_audio_folder: default_client_audio(),
+            client_graphics_folder: default_client_graphics(),
+            client_project_folder: default_client_project(),
+            client_exports_folder: default_client_exports(),
+            client_docs_folder: default_client_docs(),
+            duds_folder: default_duds_folder(),
+            extra_project_folders: String::new(),
+            resolve_template_path: String::new(),
+            llm_endpoint: default_llm_endpoint(),
+            llm_model: String::new(),
         }
     }
 }
@@ -122,6 +197,7 @@ pub struct ClipMetaPatch {
     pub rating: Option<i32>,
     pub status: Option<String>,
     pub ai_role: Option<String>,
+    pub transcript: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -162,6 +238,8 @@ pub struct MoveBatchSummary {
     pub created_at: String,
     pub moved_count: usize,
     pub undone: bool,
+    #[serde(default)]
+    pub sample_target: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -172,6 +250,7 @@ pub struct LibraryQuery {
     pub bucket: Option<String>,
     pub orientation: Option<String>,
     pub fps_bucket: Option<String>,
+    pub bpm_bucket: Option<String>, // "all" | "slow" | "mid" | "upbeat"
     pub min_rating: Option<i32>,
     pub role: Option<String>,
     pub only_organized: Option<bool>,
@@ -209,6 +288,14 @@ pub struct QuickstartResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ResolveChapterMarker {
+    pub title: String,
+    pub offset_sec: f64,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResolveExportRequest {
     pub clip_ids: Vec<String>,
     pub timeline_name: String,
@@ -216,6 +303,16 @@ pub struct ResolveExportRequest {
     pub timeline_fps: f64,
     pub include_duds: bool,
     pub group_by_role: bool,
+    #[serde(default)]
+    pub selects_min_rating: i32,
+    #[serde(default = "default_export_mode")]
+    pub export_mode: String, // "timeline" | "selects_bin"
+    #[serde(default)]
+    pub chapter_markers: Vec<ResolveChapterMarker>,
+}
+
+fn default_export_mode() -> String {
+    "timeline".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -226,4 +323,116 @@ pub struct ResolveExportResult {
     pub audio_count: usize,
     pub skipped_count: usize,
     pub total_duration_sec: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupEmptyResult {
+    pub removed_count: usize,
+    pub removed_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveRelinkResult {
+    pub updated_count: usize,
+    pub old_prefix: String,
+    pub new_prefix: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroup {
+    pub id: String,
+    pub reason: String,
+    pub similarity: f32,
+    pub clips: Vec<ClipRecord>,
+}
+
+// ── Creative Studio: Local AI Brainstorming & Audio Matcher ──
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioMatchRequest {
+    pub clip_ids: Vec<String>,
+    pub project_name: Option<String>,
+    pub vibe_prompt: String,
+    pub target_bpm: Option<i32>,
+    #[serde(default = "default_max_audio_matches")]
+    pub max_results: usize,
+}
+
+fn default_max_audio_matches() -> usize {
+    8
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioRecommendation {
+    pub clip: ClipRecord,
+    pub score: f32,
+    pub role: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioMatchResponse {
+    pub inferred_mood: String,
+    pub target_bpm_range: String,
+    pub search_queries_used: Vec<String>,
+    pub music_matches: Vec<AudioRecommendation>,
+    pub sfx_matches: Vec<AudioRecommendation>,
+    pub stock_keywords: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrainstormRequest {
+    pub clip_ids: Vec<String>,
+    pub project_name: Option<String>,
+    pub edit_style: String, // "reel" | "corporate_recap" | "documentary" | "cinematic_montage" | "youtube_vlog"
+    pub creative_goal: String,
+    pub user_question: Option<String>,
+    #[serde(default)]
+    pub use_local_llm: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditBeat {
+    pub title: String,
+    pub time_range: String,
+    pub pacing_note: String,
+    pub recommended_clips: Vec<ClipRecord>,
+    pub audio_cue: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrainstormResponse {
+    pub engine_used: String,
+    pub summary: String,
+    pub mood_profile: String,
+    pub target_bpm: String,
+    pub hook_ideas: Vec<String>,
+    pub pacing_tips: Vec<String>,
+    pub transition_ideas: Vec<String>,
+    pub beats: Vec<EditBeat>,
+    pub recommended_music: Vec<AudioRecommendation>,
+    pub recommended_sfx: Vec<AudioRecommendation>,
+    pub stock_audio_prompts: Vec<String>,
+    pub brief_highlights: Vec<String>,
+    pub llm_notes: Option<String>,
+    pub ordered_clip_ids: Vec<String>,
+    pub chapter_markers: Vec<ResolveChapterMarker>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalLlmStatus {
+    pub available: bool,
+    pub endpoint: String,
+    pub detected_models: Vec<String>,
+    pub active_model: String,
 }

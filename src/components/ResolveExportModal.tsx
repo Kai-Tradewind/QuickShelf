@@ -2,11 +2,12 @@ import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { Check, Clapperboard, FolderOpen, Loader2, X } from "lucide-react";
 import { api } from "../api";
-import type { ClipRecord, ResolveExportResult } from "../types";
+import type { ClipRecord, ResolveChapterMarker, ResolveExportResult } from "../types";
 
 interface ResolveExportModalProps {
   clips: ClipRecord[];
   defaultName: string;
+  chapterMarkers?: ResolveChapterMarker[];
   onClose: () => void;
   onReveal: (path: string) => void;
 }
@@ -14,20 +15,25 @@ interface ResolveExportModalProps {
 export function ResolveExportModal({
   clips,
   defaultName,
+  chapterMarkers = [],
   onClose,
   onReveal,
 }: ResolveExportModalProps) {
   const [timelineName, setTimelineName] = useState(defaultName || "Selects_Timeline");
   const [timelineFps, setTimelineFps] = useState<number>(23.976);
-  const [groupByRole, setGroupByRole] = useState(true);
+  const [groupByRole, setGroupByRole] = useState(chapterMarkers.length === 0);
   const [includeDuds, setIncludeDuds] = useState(false);
+  const [selectsMinRating, setSelectsMinRating] = useState<number>(0);
+  const [exportMode, setExportMode] = useState<"timeline" | "selects_bin">("timeline");
   const [exporting, setExporting] = useState(false);
   const [result, setResult] = useState<ResolveExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const videoCount = clips.filter(
     (c) =>
-      c.mediaType === "video" && (includeDuds || (c.status !== "reject" && c.aiRole !== "Dud"))
+      c.mediaType === "video" &&
+      (includeDuds || (c.status !== "reject" && c.aiRole !== "Dud")) &&
+      (selectsMinRating === 0 || c.rating >= selectsMinRating)
   ).length;
   const audioCount = clips.filter(
     (c) =>
@@ -52,6 +58,9 @@ export function ResolveExportModal({
         timelineFps,
         includeDuds,
         groupByRole,
+        selectsMinRating,
+        exportMode,
+        chapterMarkers,
       });
       setResult(res);
     } catch (e) {
@@ -116,7 +125,38 @@ export function ResolveExportModal({
               <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-zinc-300">
                 Exporting <strong>{videoCount} video</strong> and <strong>{audioCount} audio</strong>{" "}
                 clip{videoCount + audioCount === 1 ? "" : "s"} directly to original-media FCPXML
-                v1.10.
+                v1.10
+                {chapterMarkers.length > 0
+                  ? ` with ${chapterMarkers.length} Creative Studio beat markers`
+                  : ""}
+                .
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-zinc-400">Export Format</label>
+                  <select
+                    value={exportMode}
+                    onChange={(e) => setExportMode(e.target.value as "timeline" | "selects_bin")}
+                    className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 focus:outline-none"
+                  >
+                    <option value="timeline">Timeline Sequence</option>
+                    <option value="selects_bin">Selects Bin + Timeline</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-zinc-400">Minimum Rating</label>
+                  <select
+                    value={selectsMinRating}
+                    onChange={(e) => setSelectsMinRating(Number(e.target.value))}
+                    className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 focus:outline-none"
+                  >
+                    <option value={0}>All Selected Clips</option>
+                    <option value={3}>3★+ Selects Only</option>
+                    <option value={4}>4★+ Hero Selects</option>
+                    <option value={5}>5★ Top Picks Only</option>
+                  </select>
+                </div>
               </div>
 
               <div className="space-y-1.5">

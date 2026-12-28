@@ -35,6 +35,9 @@ export interface ClipRecord {
   transcript: string;
   aiAnalyzed: boolean;
   similarityScore: number | null;
+  bpm: number;
+  waveformPeaks: number[];
+  isOffline: boolean;
 }
 
 export interface AiStatus {
@@ -54,6 +57,12 @@ export interface AiStatus {
   clapProvider: string;
   audioAnalyzedCount: number;
   totalAudioClips: number;
+  whisperModelsReady: boolean;
+  whisperProvider: string;
+  transcribedCount: number;
+  llmEndpoint: string;
+  llmModel: string;
+  llmAvailable: boolean;
 }
 
 export interface AppSettings {
@@ -69,6 +78,17 @@ export interface AppSettings {
   dudHandling: "subfolder" | "skip" | string;
   includeFpsSubfolders: boolean;
   splitMultidayFootage: boolean;
+  clientRawFolder: string;
+  clientAudioFolder: string;
+  clientGraphicsFolder: string;
+  clientProjectFolder: string;
+  clientExportsFolder: string;
+  clientDocsFolder: string;
+  dudsFolder: string;
+  extraProjectFolders: string;
+  resolveTemplatePath: string;
+  llmEndpoint: string;
+  llmModel: string;
 }
 
 export interface ToolchainStatus {
@@ -90,6 +110,7 @@ export interface ClipMetaPatch {
   rating?: number;
   status?: string;
   aiRole?: string;
+  transcript?: string;
 }
 
 export interface DryRunItem {
@@ -124,6 +145,7 @@ export interface MoveBatchSummary {
   createdAt: string;
   movedCount: number;
   undone: boolean;
+  sampleTarget: string;
 }
 
 export interface LibraryQuery {
@@ -132,6 +154,7 @@ export interface LibraryQuery {
   bucket?: string;
   orientation?: string;
   fpsBucket?: string;
+  bpmBucket?: string;
   minRating?: number;
   role?: string;
   onlyOrganized?: boolean;
@@ -161,6 +184,12 @@ export interface QuickstartResult {
   importedClips: ClipRecord[];
 }
 
+export interface ResolveChapterMarker {
+  title: string;
+  offsetSec: number;
+  note: string;
+}
+
 export interface ResolveExportRequest {
   clipIds: string[];
   timelineName: string;
@@ -168,6 +197,9 @@ export interface ResolveExportRequest {
   timelineFps: number;
   includeDuds: boolean;
   groupByRole: boolean;
+  selectsMinRating?: number;
+  exportMode?: "timeline" | "selects_bin";
+  chapterMarkers?: ResolveChapterMarker[];
 }
 
 export interface ResolveExportResult {
@@ -176,4 +208,88 @@ export interface ResolveExportResult {
   audioCount: number;
   skippedCount: number;
   totalDurationSec: number;
+}
+
+export interface CleanupEmptyResult {
+  removedCount: number;
+  removedPaths: string[];
+}
+
+export interface DriveRelinkResult {
+  updatedCount: number;
+  oldPrefix: string;
+  newPrefix: string;
+}
+
+export interface DuplicateGroup {
+  id: string;
+  reason: string;
+  similarity: number;
+  clips: ClipRecord[];
+}
+
+export interface AudioMatchRequest {
+  clipIds: string[];
+  projectName?: string | null;
+  vibePrompt: string;
+  targetBpm?: number | null;
+  maxResults?: number;
+}
+
+export interface AudioRecommendation {
+  clip: ClipRecord;
+  score: number;
+  role: string;
+  reason: string;
+}
+
+export interface AudioMatchResponse {
+  inferredMood: string;
+  targetBpmRange: string;
+  searchQueriesUsed: string[];
+  musicMatches: AudioRecommendation[];
+  sfxMatches: AudioRecommendation[];
+  stockKeywords: string[];
+}
+
+export interface BrainstormRequest {
+  clipIds: string[];
+  projectName?: string | null;
+  editStyle: "reel" | "corporate_recap" | "documentary" | "cinematic_montage" | "youtube_vlog";
+  creativeGoal: string;
+  userQuestion?: string | null;
+  useLocalLlm?: boolean;
+}
+
+export interface EditBeat {
+  title: string;
+  timeRange: string;
+  pacingNote: string;
+  recommendedClips: ClipRecord[];
+  audioCue: string;
+}
+
+export interface BrainstormResponse {
+  engineUsed: string;
+  summary: string;
+  moodProfile: string;
+  targetBpm: string;
+  hookIdeas: string[];
+  pacingTips: string[];
+  transitionIdeas: string[];
+  beats: EditBeat[];
+  recommendedMusic: AudioRecommendation[];
+  recommendedSfx: AudioRecommendation[];
+  stockAudioPrompts: string[];
+  briefHighlights: string[];
+  llmNotes: string | null;
+  orderedClipIds: string[];
+  chapterMarkers: ResolveChapterMarker[];
+}
+
+export interface LocalLlmStatus {
+  available: boolean;
+  endpoint: string;
+  detectedModels: string[];
+  activeModel: string;
 }

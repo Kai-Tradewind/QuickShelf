@@ -264,6 +264,7 @@ impl AiEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn status(
         &self,
         analyzed_count: usize,
@@ -273,6 +274,12 @@ impl AiEngine {
         clap_provider: String,
         audio_analyzed_count: usize,
         total_audio_clips: usize,
+        whisper_models_ready: bool,
+        whisper_provider: String,
+        transcribed_count: usize,
+        llm_endpoint: String,
+        llm_model: String,
+        llm_available: bool,
     ) -> AiStatus {
         let vision_model_exists = self.vision_path().exists();
         let text_model_exists = self.text_path().exists();
@@ -295,6 +302,12 @@ impl AiEngine {
             clap_provider,
             audio_analyzed_count,
             total_audio_clips,
+            whisper_models_ready,
+            whisper_provider,
+            transcribed_count,
+            llm_endpoint,
+            llm_model,
+            llm_available,
         }
     }
 

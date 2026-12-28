@@ -101,6 +101,9 @@ impl Database {
             "ALTER TABLE clips ADD COLUMN sample_rate INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE clips ADD COLUMN artist_or_album TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE clip_embeddings ADD COLUMN modality TEXT NOT NULL DEFAULT 'vision'",
+            // Waveforms & BPM analysis columns
+            "ALTER TABLE clips ADD COLUMN bpm INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE clips ADD COLUMN waveform_json TEXT NOT NULL DEFAULT '[]'",
         ];
         for sql in migrations {
             let _ = self.conn.execute(sql, []);
@@ -130,6 +133,17 @@ impl Database {
                 "dud_handling" => settings.dud_handling = row.1,
                 "include_fps_subfolders" => settings.include_fps_subfolders = row.1 == "true",
                 "split_multiday_footage" => settings.split_multiday_footage = row.1 == "true",
+                "client_raw_folder" => settings.client_raw_folder = row.1,
+                "client_audio_folder" => settings.client_audio_folder = row.1,
+                "client_graphics_folder" => settings.client_graphics_folder = row.1,
+                "client_project_folder" => settings.client_project_folder = row.1,
+                "client_exports_folder" => settings.client_exports_folder = row.1,
+                "client_docs_folder" => settings.client_docs_folder = row.1,
+                "duds_folder" => settings.duds_folder = row.1,
+                "extra_project_folders" => settings.extra_project_folders = row.1,
+                "resolve_template_path" => settings.resolve_template_path = row.1,
+                "llm_endpoint" => settings.llm_endpoint = row.1,
+                "llm_model" => settings.llm_model = row.1,
                 _ => {}
             }
         }
@@ -159,6 +173,32 @@ impl Database {
                 "split_multiday_footage",
                 settings.split_multiday_footage.to_string(),
             ),
+            ("client_raw_folder", settings.client_raw_folder.clone()),
+            ("client_audio_folder", settings.client_audio_folder.clone()),
+            (
+                "client_graphics_folder",
+                settings.client_graphics_folder.clone(),
+            ),
+            (
+                "client_project_folder",
+                settings.client_project_folder.clone(),
+            ),
+            (
+                "client_exports_folder",
+                settings.client_exports_folder.clone(),
+            ),
+            ("client_docs_folder", settings.client_docs_folder.clone()),
+            ("duds_folder", settings.duds_folder.clone()),
+            (
+                "extra_project_folders",
+                settings.extra_project_folders.clone(),
+            ),
+            (
+                "resolve_template_path",
+                settings.resolve_template_path.clone(),
+            ),
+            ("llm_endpoint", settings.llm_endpoint.clone()),
+            ("llm_model", settings.llm_model.clone()),
         ];
 
         for (k, v) in pairs {
@@ -229,19 +269,21 @@ impl Database {
 
         let tags_json = serde_json::to_string(&clip.tags).unwrap_or_else(|_| "[]".to_string());
         let ai_tags_json = serde_json::to_string(&clip.ai_tags).unwrap_or_else(|_| "[]".to_string());
+        let waveform_json =
+            serde_json::to_string(&clip.waveform_peaks).unwrap_or_else(|_| "[]".to_string());
         self.conn.execute(
             "INSERT INTO clips (
                 id, original_filename, current_path, original_path, media_type, bucket, project_or_topic,
                 social_format, tags_json, rating, status, width, height, fps, duration_sec,
                 orientation, codec, pix_fmt, is_ten_bit, audio_channels, sample_rate, artist_or_album,
                 shoot_date, file_size, filmstrip_path, organized, created_at, organized_at,
-                ai_tags_json, ai_summary, ai_role, transcript, ai_analyzed
+                ai_tags_json, ai_summary, ai_role, transcript, ai_analyzed, bpm, waveform_json
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7,
                 ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
                 ?16, ?17, ?18, ?19, ?20, ?21, ?22,
                 ?23, ?24, ?25, ?26, ?27, ?28,
-                ?29, ?30, ?31, ?32, ?33
+                ?29, ?30, ?31, ?32, ?33, ?34, ?35
             )",
             params![
                 clip.id,
@@ -277,6 +319,8 @@ impl Database {
                 clip.ai_role,
                 clip.transcript,
                 clip.ai_analyzed as i32,
+                clip.bpm,
+                waveform_json,
             ],
         )?;
         Ok(clip.clone())
@@ -287,7 +331,7 @@ impl Database {
          social_format, tags_json, rating, status, width, height, fps, duration_sec,
          orientation, codec, pix_fmt, is_ten_bit, audio_channels, sample_rate, artist_or_album,
          shoot_date, file_size, filmstrip_path, organized, created_at, organized_at,
-         ai_tags_json, ai_summary, ai_role, transcript, ai_analyzed";
+         ai_tags_json, ai_summary, ai_role, transcript, ai_analyzed, bpm, waveform_json";
 
     pub fn get_clip_by_id(&self, id: &str) -> Result<ClipRecord> {
         let sql = format!("SELECT {} FROM clips WHERE id = ?1", Self::SELECT_COLS);
@@ -346,12 +390,15 @@ impl Database {
                 clip.status = "keep".to_string();
             }
         }
+        if let Some(tr) = &patch.transcript {
+            clip.transcript = tr.clone();
+        }
 
         let tags_json = serde_json::to_string(&clip.tags).unwrap_or_else(|_| "[]".to_string());
         self.conn.execute(
             "UPDATE clips
              SET bucket = ?2, project_or_topic = ?3, social_format = ?4,
-                 tags_json = ?5, rating = ?6, status = ?7, ai_role = ?8
+                 tags_json = ?5, rating = ?6, status = ?7, ai_role = ?8, transcript = ?9
              WHERE id = ?1",
             params![
                 clip.id,
@@ -361,10 +408,114 @@ impl Database {
                 tags_json,
                 clip.rating,
                 clip.status,
-                clip.ai_role
+                clip.ai_role,
+                clip.transcript
             ],
         )?;
         Ok(clip)
+    }
+
+    pub fn save_clip_transcript(
+        &self,
+        clip_id: &str,
+        transcript: &str,
+        promote_aroll_if_speech: bool,
+    ) -> Result<ClipRecord> {
+        let mut clip = self.get_clip_by_id(clip_id)?;
+        clip.transcript = transcript.trim().to_string();
+        if promote_aroll_if_speech
+            && clip.media_type == "video"
+            && clip.status != "reject"
+            && !clip.ai_role.eq_ignore_ascii_case("Dud")
+            && !clip.ai_role.eq_ignore_ascii_case("Export")
+            && clip.transcript.split_whitespace().count() >= 5
+        {
+            clip.ai_role = "A-Roll".to_string();
+        }
+        self.conn.execute(
+            "UPDATE clips SET transcript = ?2, ai_role = ?3 WHERE id = ?1",
+            params![clip.id, clip.transcript, clip.ai_role],
+        )?;
+        Ok(clip)
+    }
+
+    pub fn save_clip_audio_features(
+        &self,
+        clip_id: &str,
+        bpm: i32,
+        waveform_peaks: &[u8],
+    ) -> Result<ClipRecord> {
+        let wf_json = serde_json::to_string(waveform_peaks).unwrap_or_else(|_| "[]".to_string());
+        self.conn.execute(
+            "UPDATE clips SET bpm = ?2, waveform_json = ?3 WHERE id = ?1",
+            params![clip_id, bpm, wf_json],
+        )?;
+        self.get_clip_by_id(clip_id)
+    }
+
+    pub fn count_transcribed(&self) -> Result<usize> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM clips WHERE media_type IN ('video', 'audio') AND TRIM(transcript) != ''",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(count as usize)
+    }
+
+    pub fn get_all_clips(&self) -> Result<Vec<ClipRecord>> {
+        let sql = format!(
+            "SELECT {} FROM clips ORDER BY shoot_date DESC, original_filename ASC",
+            Self::SELECT_COLS
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], Self::row_to_clip)?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn get_clips_by_project(&self, project_name: &str) -> Result<Vec<ClipRecord>> {
+        let sql = format!(
+            "SELECT {} FROM clips WHERE LOWER(TRIM(project_or_topic)) = LOWER(TRIM(?1)) ORDER BY shoot_date ASC, original_filename ASC",
+            Self::SELECT_COLS
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![project_name], Self::row_to_clip)?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn relink_drive_prefix(&self, old_prefix: &str, new_prefix: &str) -> Result<usize> {
+        let old_norm = old_prefix.trim().trim_end_matches(&['\\', '/'][..]);
+        let new_norm = new_prefix.trim().trim_end_matches(&['\\', '/'][..]);
+        if old_norm.is_empty() || new_norm.is_empty() {
+            return Ok(0);
+        }
+        let old_lower = old_norm.to_lowercase();
+        let all = self.get_all_clips()?;
+        let mut updated = 0usize;
+        for clip in all {
+            let cur_lower = clip.current_path.to_lowercase();
+            if cur_lower.starts_with(&old_lower) {
+                let suffix = &clip.current_path[old_norm.len()..];
+                if suffix.is_empty() || suffix.starts_with('\\') || suffix.starts_with('/') {
+                    let next_cur = format!("{}{}", new_norm, suffix);
+                    let next_orig = if clip.original_path.to_lowercase().starts_with(&old_lower) {
+                        format!("{}{}", new_norm, &clip.original_path[old_norm.len()..])
+                    } else {
+                        clip.original_path.clone()
+                    };
+                    if self
+                        .conn
+                        .execute(
+                            "UPDATE clips SET current_path = ?2, original_path = ?3 WHERE id = ?1",
+                            params![clip.id, next_cur, next_orig],
+                        )
+                        .is_ok()
+                    {
+                        updated += 1;
+                    }
+                }
+            }
+        }
+        Ok(updated)
     }
 
     pub fn clear_all_filmstrips(&self) -> Result<()> {
@@ -443,10 +594,11 @@ impl Database {
 
     pub fn get_last_active_batch(&self) -> Result<Option<MoveBatchSummary>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, created_at, moved_count, undone
-             FROM move_batches
-             WHERE undone = 0
-             ORDER BY created_at DESC
+            "SELECT b.id, b.created_at, b.moved_count, b.undone,
+                    COALESCE((SELECT to_path FROM move_entries WHERE batch_id = b.id LIMIT 1), '')
+             FROM move_batches b
+             WHERE b.undone = 0
+             ORDER BY b.created_at DESC
              LIMIT 1",
         )?;
         let mut rows = stmt.query([])?;
@@ -456,6 +608,48 @@ impl Database {
                 created_at: row.get(1)?,
                 moved_count: row.get::<_, i64>(2)? as usize,
                 undone: row.get::<_, i32>(3)? != 0,
+                sample_target: row.get(4)?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn list_move_batches(&self, limit: usize) -> Result<Vec<MoveBatchSummary>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT b.id, b.created_at, b.moved_count, b.undone,
+                    COALESCE((SELECT to_path FROM move_entries WHERE batch_id = b.id LIMIT 1), '')
+             FROM move_batches b
+             ORDER BY b.created_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(MoveBatchSummary {
+                id: row.get(0)?,
+                created_at: row.get(1)?,
+                moved_count: row.get::<_, i64>(2)? as usize,
+                undone: row.get::<_, i32>(3)? != 0,
+                sample_target: row.get(4)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn get_batch_by_id(&self, batch_id: &str) -> Result<Option<MoveBatchSummary>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT b.id, b.created_at, b.moved_count, b.undone,
+                    COALESCE((SELECT to_path FROM move_entries WHERE batch_id = b.id LIMIT 1), '')
+             FROM move_batches b
+             WHERE b.id = ?1",
+        )?;
+        let mut rows = stmt.query(params![batch_id])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(MoveBatchSummary {
+                id: row.get(0)?,
+                created_at: row.get(1)?,
+                moved_count: row.get::<_, i64>(2)? as usize,
+                undone: row.get::<_, i32>(3)? != 0,
+                sample_target: row.get(4)?,
             }))
         } else {
             Ok(None)
@@ -642,6 +836,19 @@ impl Database {
                         }
                     }
                 }
+                if let Some(bpm_b) = &q.bpm_bucket {
+                    if !bpm_b.is_empty() && bpm_b != "all" {
+                        let matches_bpm = match bpm_b.as_str() {
+                            "slow" => c.bpm > 0 && c.bpm < 95,
+                            "mid" => c.bpm >= 95 && c.bpm <= 120,
+                            "upbeat" => c.bpm > 120,
+                            _ => true,
+                        };
+                        if !matches_bpm {
+                            return false;
+                        }
+                    }
+                }
                 if let Some(min_r) = q.min_rating {
                     if min_r > 0 && c.rating < min_r {
                         return false;
@@ -667,7 +874,7 @@ impl Database {
                 if !q.semantic.unwrap_or(false) {
                     if let Some(term) = &search_lower {
                         let haystack = format!(
-                            "{} {} {} {} {} {} {} {} {} {} {}",
+                            "{} {} {} {} {} {} {} {} {} {} {} {}",
                             c.original_filename,
                             c.media_type,
                             c.project_or_topic,
@@ -677,6 +884,7 @@ impl Database {
                             c.ai_role,
                             c.ai_summary,
                             c.artist_or_album,
+                            c.transcript,
                             c.shoot_date,
                             c.current_path
                         )
@@ -688,9 +896,29 @@ impl Database {
                 }
                 true
             })
-            .collect();
+            .collect::<Vec<_>>();
 
-        Ok(filtered)
+        // Fast offline drive check (caches mounted root availability so external drives show Offline cleanly)
+        let mut root_cache: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+        let mut enriched = filtered;
+        for c in &mut enriched {
+            let p = Path::new(&c.current_path);
+            let root_key = if c.current_path.len() >= 3 && c.current_path.as_bytes()[1] == b':' {
+                c.current_path[..3].to_uppercase()
+            } else {
+                String::new()
+            };
+            let root_mounted = if root_key.is_empty() {
+                true
+            } else {
+                *root_cache
+                    .entry(root_key.clone())
+                    .or_insert_with(|| Path::new(&root_key).exists())
+            };
+            c.is_offline = !root_mounted || !p.exists();
+        }
+
+        Ok(enriched)
     }
 
     fn row_to_clip(row: &rusqlite::Row<'_>) -> Result<ClipRecord> {
@@ -698,6 +926,9 @@ impl Database {
         let tags: Vec<String> = serde_json::from_str(&tags_json).unwrap_or_default();
         let ai_tags_json: String = row.get(28)?;
         let ai_tags: Vec<String> = serde_json::from_str(&ai_tags_json).unwrap_or_default();
+        let bpm: i32 = row.get(33).unwrap_or(0);
+        let waveform_json: String = row.get(34).unwrap_or_else(|_| "[]".to_string());
+        let waveform_peaks: Vec<u8> = serde_json::from_str(&waveform_json).unwrap_or_default();
         Ok(ClipRecord {
             id: row.get(0)?,
             original_filename: row.get(1)?,
@@ -733,6 +964,9 @@ impl Database {
             transcript: row.get(31)?,
             ai_analyzed: row.get::<_, i32>(32)? != 0,
             similarity_score: None,
+            bpm,
+            waveform_peaks,
+            is_offline: false,
         })
     }
 }

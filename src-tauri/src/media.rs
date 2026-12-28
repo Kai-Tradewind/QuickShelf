@@ -1,7 +1,9 @@
 use crate::models::{AppSettings, ClipRecord, ToolchainStatus};
 use chrono::{DateTime, Local, Utc};
+use flate2::read::{DeflateDecoder, ZlibDecoder};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use uuid::Uuid;
@@ -401,7 +403,12 @@ pub fn probe_asset(path: &Path, media_type: &str, ffprobe_bin: &str) -> ClipReco
         String::new()
     };
 
-    // For raster images, store path directly as filmstrip_path? No, keep None and let ClipCard render image directly via currentPath.
+    let doc_transcript = if media_type == "doc" {
+        extract_document_text(path)
+    } else {
+        String::new()
+    };
+
     ClipRecord {
         id: Uuid::new_v4().to_string(),
         original_filename,
@@ -434,9 +441,12 @@ pub fn probe_asset(path: &Path, media_type: &str, ffprobe_bin: &str) -> ClipReco
         ai_tags: Vec::new(),
         ai_summary: String::new(),
         ai_role,
-        transcript: String::new(),
+        transcript: doc_transcript,
         ai_analyzed: false,
         similarity_score: None,
+        bpm: 0,
+        waveform_peaks: Vec::new(),
+        is_offline: false,
     }
 }
 
@@ -737,5 +747,420 @@ pub fn generate_video_proxy(
             clip.original_filename,
             if err_msg.is_empty() { "unknown error" } else { &err_msg }
         ))
+    }
+}
+
+/// Extracts up to 30 seconds of 16kHz mono f32 PCM samples via FFmpeg for local Whisper transcription.
+pub fn extract_audio_pcm_16k_mono(
+    media_path: &Path,
+    settings: &AppSettings,
+) -> Result<Vec<f32>, String> {
+    let ffmpeg_bin = resolve_binary(&settings.ffmpeg_path, "ffmpeg");
+    let output = new_hidden_command(&ffmpeg_bin)
+        .args(["-v", "error", "-threads", "2", "-i"])
+        .arg(media_path)
+        .args([
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-t",
+            "30",
+            "-f",
+            "f32le",
+            "pipe:1",
+        ])
+        .output()
+        .map_err(|e| format!("Failed to launch ffmpeg for Whisper decode: {}", e))?;
+
+    if !output.status.success() || output.stdout.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut samples = Vec::with_capacity(output.stdout.len() / 4);
+    for chunk in output.stdout.chunks_exact(4) {
+        samples.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    }
+    Ok(samples)
+}
+
+/// Computes a 48-bar normalized waveform (0..=100) and estimates tempo (BPM) from 48kHz mono PCM.
+/// Returns `bpm = 0` for short SFX (< 4s) or non-rhythmic/silent audio.
+pub fn compute_audio_waveform_and_bpm(pcm_48k: &[f32], duration_sec: f64) -> (Vec<u8>, i32) {
+    if pcm_48k.is_empty() {
+        return (Vec::new(), 0);
+    }
+
+    // 1. 48-bar peak waveform normalized to 0..=100
+    const BARS: usize = 48;
+    let chunk_size = (pcm_48k.len() / BARS).max(1);
+    let mut raw_peaks = Vec::with_capacity(BARS);
+    let mut global_max = 1e-5_f32;
+
+    for i in 0..BARS {
+        let start = i * chunk_size;
+        if start >= pcm_48k.len() {
+            raw_peaks.push(0.0);
+            continue;
+        }
+        let end = (start + chunk_size).min(pcm_48k.len());
+        let mut peak = 0.0_f32;
+        for &s in &pcm_48k[start..end] {
+            let a = s.abs();
+            if a > peak {
+                peak = a;
+            }
+        }
+        if peak > global_max {
+            global_max = peak;
+        }
+        raw_peaks.push(peak);
+    }
+
+    let waveform: Vec<u8> = raw_peaks
+        .into_iter()
+        .map(|p| ((p / global_max).powf(0.7) * 100.0).round().clamp(4.0, 100.0) as u8)
+        .collect();
+
+    // 2. BPM estimation via onset strength envelope autocorrelation (65..=175 BPM)
+    let sample_duration = (pcm_48k.len() as f64) / 48000.0;
+    let effective_dur = duration_sec.max(sample_duration);
+    if effective_dur < 4.0 || pcm_48k.len() < 48000 * 4 {
+        return (waveform, 0);
+    }
+
+    // Frame energy every 10ms (480 samples -> 100 Hz envelope)
+    let hop = 480usize;
+    let n_frames = pcm_48k.len() / hop;
+    if n_frames < 300 {
+        return (waveform, 0);
+    }
+
+    let mut energies = Vec::with_capacity(n_frames);
+    for f in 0..n_frames {
+        let slice = &pcm_48k[f * hop..(f + 1) * hop];
+        let e = (slice.iter().map(|s| s * s).sum::<f32>() / hop as f32).sqrt();
+        energies.push(e);
+    }
+
+    // Half-wave rectified first-order difference = onset flux
+    let mut onsets = vec![0.0_f32; n_frames];
+    for f in 1..n_frames {
+        let diff = energies[f] - energies[f - 1];
+        if diff > 0.0 {
+            onsets[f] = diff;
+        }
+    }
+
+    let mean_onset = onsets.iter().sum::<f32>() / n_frames as f32;
+    if mean_onset < 0.0015 {
+        return (waveform, 0);
+    }
+    for v in &mut onsets {
+        *v = (*v - mean_onset).max(0.0);
+    }
+
+    // Search lags corresponding to 68..=172 BPM (100 frames/sec => lag = 6000 / bpm)
+    let min_lag = (6000.0 / 172.0_f32).round() as usize; // ~35 frames
+    let max_lag = (6000.0 / 68.0_f32).round() as usize;  // ~88 frames
+
+    let mut best_lag = 0usize;
+    let mut best_score = 0.0_f32;
+    let mut sum_scores = 0.0_f32;
+    let mut lag_count = 0usize;
+
+    for lag in min_lag..=max_lag.min(n_frames / 2) {
+        let mut corr = 0.0_f32;
+        let limit = n_frames - lag;
+        for i in 0..limit {
+            corr += onsets[i] * onsets[i + lag];
+        }
+        let norm_corr = corr / limit as f32;
+        sum_scores += norm_corr;
+        lag_count += 1;
+        if norm_corr > best_score {
+            best_score = norm_corr;
+            best_lag = lag;
+        }
+    }
+
+    let avg_score = if lag_count > 0 {
+        sum_scores / lag_count as f32
+    } else {
+        0.0
+    };
+
+    // Require clear periodicity peak above background noise
+    let bpm = if best_lag > 0 && best_score > avg_score * 1.35 {
+        let mut raw_bpm = (6000.0 / best_lag as f32).round() as i32;
+        if raw_bpm < 72 {
+            raw_bpm *= 2;
+        }
+        raw_bpm.clamp(68, 175)
+    } else {
+        0
+    };
+
+    (waveform, bpm)
+}
+
+/// Extracts searchable plain text from client briefs, scripts, and shot lists (.txt, .md, .docx, .pdf).
+/// Capped to 8,000 characters so SQLite stays fast and lightweight.
+pub fn extract_document_text(path: &Path) -> String {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+
+    let raw = match ext.as_str() {
+        "txt" | "md" => std::fs::read_to_string(path).unwrap_or_default(),
+        "docx" => extract_docx_text(path),
+        "pdf" => extract_pdf_text(path),
+        _ => String::new(),
+    };
+
+    let cleaned = raw
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if cleaned.len() > 8000 {
+        cleaned.chars().take(8000).collect()
+    } else {
+        cleaned
+    }
+}
+
+/// Minimal pure-Rust ZIP reader for `word/document.xml` inside `.docx` files.
+fn extract_docx_text(path: &Path) -> String {
+    let Ok(bytes) = std::fs::read(path) else {
+        return String::new();
+    };
+    let mut pos = 0usize;
+    while pos + 30 <= bytes.len() {
+        // Local file header signature PK\x03\x04
+        if &bytes[pos..pos + 4] != b"PK\x03\x04" {
+            // Scan forward for next header if data descriptor followed previous entry
+            if let Some(rel) = bytes[pos + 1..].windows(4).position(|w| w == b"PK\x03\x04") {
+                pos = pos + 1 + rel;
+                continue;
+            } else {
+                break;
+            }
+        }
+        let method = u16::from_le_bytes([bytes[pos + 8], bytes[pos + 9]]);
+        let comp_size = u32::from_le_bytes([
+            bytes[pos + 18],
+            bytes[pos + 19],
+            bytes[pos + 20],
+            bytes[pos + 21],
+        ]) as usize;
+        let name_len = u16::from_le_bytes([bytes[pos + 26], bytes[pos + 27]]) as usize;
+        let extra_len = u16::from_le_bytes([bytes[pos + 28], bytes[pos + 29]]) as usize;
+        let name_start = pos + 30;
+        let data_start = name_start + name_len + extra_len;
+        if data_start > bytes.len() {
+            break;
+        }
+        let name = String::from_utf8_lossy(&bytes[name_start..name_start + name_len]);
+        if name.eq_ignore_ascii_case("word/document.xml") {
+            let xml_bytes = if method == 0 {
+                let end = (data_start + comp_size).min(bytes.len());
+                bytes[data_start..end].to_vec()
+            } else if method == 8 {
+                let slice = if comp_size > 0 && data_start + comp_size <= bytes.len() {
+                    &bytes[data_start..data_start + comp_size]
+                } else {
+                    &bytes[data_start..]
+                };
+                let mut decoder = DeflateDecoder::new(slice);
+                let mut out = Vec::new();
+                let _ = decoder.read_to_end(&mut out);
+                out
+            } else {
+                Vec::new()
+            };
+            let xml = String::from_utf8_lossy(&xml_bytes);
+            return strip_xml_tags(&xml);
+        }
+        if comp_size > 0 {
+            pos = data_start + comp_size;
+        } else {
+            pos = data_start;
+        }
+    }
+    String::new()
+}
+
+fn strip_xml_tags(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len() / 2);
+    let mut in_tag = false;
+    for ch in xml.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            }
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+}
+
+/// Lightweight PDF text extractor handling both uncompressed and FlateDecode text streams.
+fn extract_pdf_text(path: &Path) -> String {
+    let Ok(bytes) = std::fs::read(path) else {
+        return String::new();
+    };
+    let mut collected = String::new();
+    extract_pdf_literals(&bytes, &mut collected);
+
+    // Also try decompressing FlateDecode `stream ... endstream` chunks
+    let mut cursor = 0usize;
+    while let Some(rel) = bytes[cursor..].windows(6).position(|w| w == b"stream") {
+        let mut s_start = cursor + rel + 6;
+        if bytes.get(s_start) == Some(&b'\r') {
+            s_start += 1;
+        }
+        if bytes.get(s_start) == Some(&b'\n') {
+            s_start += 1;
+        }
+        if let Some(end_rel) = bytes[s_start..].windows(9).position(|w| w == b"endstream") {
+            let chunk = &bytes[s_start..s_start + end_rel];
+            let mut dec = ZlibDecoder::new(chunk);
+            let mut inflated = Vec::new();
+            if dec.read_to_end(&mut inflated).is_ok() && !inflated.is_empty() {
+                extract_pdf_literals(&inflated, &mut collected);
+            }
+            cursor = s_start + end_rel + 9;
+        } else {
+            break;
+        }
+        if collected.len() > 10000 {
+            break;
+        }
+    }
+    collected
+}
+
+fn extract_pdf_literals(data: &[u8], out: &mut String) {
+    let mut i = 0usize;
+    while i < data.len() {
+        if data[i] == b'(' {
+            i += 1;
+            let mut depth = 1usize;
+            let mut chunk = String::new();
+            while i < data.len() && depth > 0 {
+                let b = data[i];
+                if b == b'\\' && i + 1 < data.len() {
+                    i += 1;
+                    let esc = data[i];
+                    if esc.is_ascii_graphic() || esc == b' ' {
+                        chunk.push(esc as char);
+                    }
+                } else if b == b'(' {
+                    depth += 1;
+                    chunk.push('(');
+                } else if b == b')' {
+                    depth -= 1;
+                    if depth > 0 {
+                        chunk.push(')');
+                    }
+                } else if b >= 32 && b < 127 {
+                    chunk.push(b as char);
+                } else if b == b'\n' || b == b'\r' || b == b'\t' {
+                    chunk.push(' ');
+                }
+                i += 1;
+            }
+            let trimmed = chunk.trim();
+            if trimmed.len() >= 3 && trimmed.chars().any(|c| c.is_ascii_alphabetic()) {
+                out.push_str(trimmed);
+                out.push(' ');
+            }
+        } else {
+            i += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::write::DeflateEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    #[test]
+    fn detects_120_bpm_click_track_and_builds_48_bar_waveform() {
+        // Generate 8 seconds of 48kHz audio with sharp percussive clicks at exactly 120 BPM (every 0.5s)
+        let sr = 48000usize;
+        let total = sr * 8;
+        let mut pcm = vec![0.0_f32; total];
+        for beat in 0..16 {
+            let start = beat * (sr / 2);
+            for k in 0..1200 {
+                if start + k < total {
+                    let decay = 1.0 - (k as f32 / 1200.0);
+                    pcm[start + k] = (k as f32 * 0.2).sin() * decay * 0.9;
+                }
+            }
+        }
+        let (peaks, bpm) = compute_audio_waveform_and_bpm(&pcm, 8.0);
+        assert_eq!(peaks.len(), 48);
+        assert!(peaks.iter().any(|&p| p >= 90));
+        assert!(
+            (bpm - 120).abs() <= 3,
+            "Expected ~120 BPM from synthetic click track, got {}",
+            bpm
+        );
+    }
+
+    #[test]
+    fn extracts_text_from_txt_and_docx_briefs() {
+        let base = std::env::temp_dir().join(format!("fo_doc_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+
+        let txt_path = base.join("brief.md");
+        std::fs::write(&txt_path, "# Client Brief\nDeliver 60s high-energy recap reel.").unwrap();
+        let txt = extract_document_text(&txt_path);
+        assert!(txt.contains("high-energy recap reel"));
+
+        // Create a minimal valid ZIP containing word/document.xml
+        let xml = b"<w:document><w:body><w:p><w:r><w:t>Hero opening shot at golden hour</w:t></w:r></w:p></w:body></w:document>";
+        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(xml).unwrap();
+        let comp = enc.finish().unwrap();
+        let name = b"word/document.xml";
+
+        let mut zip_bytes = Vec::new();
+        zip_bytes.extend_from_slice(b"PK\x03\x04");
+        zip_bytes.extend_from_slice(&20u16.to_le_bytes()); // version
+        zip_bytes.extend_from_slice(&0u16.to_le_bytes());  // flags
+        zip_bytes.extend_from_slice(&8u16.to_le_bytes());  // deflate
+        zip_bytes.extend_from_slice(&0u32.to_le_bytes());  // mod time/date
+        zip_bytes.extend_from_slice(&0u32.to_le_bytes());  // crc
+        zip_bytes.extend_from_slice(&(comp.len() as u32).to_le_bytes());
+        zip_bytes.extend_from_slice(&(xml.len() as u32).to_le_bytes());
+        zip_bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip_bytes.extend_from_slice(&0u16.to_le_bytes());  // extra len
+        zip_bytes.extend_from_slice(name);
+        zip_bytes.extend_from_slice(&comp);
+
+        let docx_path = base.join("shotlist.docx");
+        std::fs::write(&docx_path, &zip_bytes).unwrap();
+        let docx_text = extract_document_text(&docx_path);
+        assert!(docx_text.contains("Hero opening shot at golden hour"));
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

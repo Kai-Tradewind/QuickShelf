@@ -1,9 +1,14 @@
+use crate::ai::cosine_similarity;
 use crate::db::Database;
-use crate::models::{AppSettings, ClipRecord, DryRunItem, DryRunPlan, MoveBatchSummary};
+use crate::models::{
+    AppSettings, CleanupEmptyResult, ClipRecord, DryRunItem, DryRunPlan, DuplicateGroup,
+    MoveBatchSummary,
+};
 use chrono::Utc;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+use walkdir::WalkDir;
 
 pub fn sanitize_segment(input: &str, fallback: &str) -> String {
     let cleaned: String = input
@@ -127,6 +132,14 @@ pub fn build_target_relative_path(
     let use_date_subfolder =
         settings.split_multiday_footage && is_multiday_footage && clip.shoot_date.len() >= 10;
 
+    let raw_dir = sanitize_segment(&settings.client_raw_folder, "01_RAW");
+    let audio_dir = sanitize_segment(&settings.client_audio_folder, "02_Audio");
+    let gfx_dir = sanitize_segment(&settings.client_graphics_folder, "03_Graphics_LUTs");
+    let proj_dir = sanitize_segment(&settings.client_project_folder, "04_Project");
+    let exp_dir = sanitize_segment(&settings.client_exports_folder, "05_Exports");
+    let docs_dir = sanitize_segment(&settings.client_docs_folder, "00_Docs");
+    let duds_dir = sanitize_segment(&settings.duds_folder, "99_Duds_Review");
+
     match clip.bucket.as_str() {
         "client" => {
             let client = sanitize_segment(&clip.project_or_topic, "Unnamed_Client");
@@ -134,10 +147,8 @@ pub fn build_target_relative_path(
 
             if dud {
                 return Some((
-                    project_root
-                        .join("99_Duds_Review")
-                        .join(&clip.original_filename),
-                    "99_Duds_Review".to_string(),
+                    project_root.join(&duds_dir).join(&clip.original_filename),
+                    duds_dir,
                 ));
             }
 
@@ -146,13 +157,11 @@ pub fn build_target_relative_path(
                     let role = effective_video_role(clip);
                     if role == "Export" {
                         return Some((
-                            project_root
-                                .join("05_Exports")
-                                .join(&clip.original_filename),
+                            project_root.join(&exp_dir).join(&clip.original_filename),
                             "Export".to_string(),
                         ));
                     }
-                    let mut dir = project_root.join("01_RAW");
+                    let mut dir = project_root.join(&raw_dir);
                     if use_date_subfolder {
                         dir = dir.join(&clip.shoot_date[..10]);
                     }
@@ -168,26 +177,22 @@ pub fn build_target_relative_path(
                     let sub = effective_audio_folder(clip);
                     Some((
                         project_root
-                            .join("02_Audio")
+                            .join(&audio_dir)
                             .join(sub)
                             .join(&clip.original_filename),
                         sub.to_string(),
                     ))
                 }
                 "graphic" | "lut" => Some((
-                    project_root
-                        .join("03_Graphics_LUTs")
-                        .join(&clip.original_filename),
+                    project_root.join(&gfx_dir).join(&clip.original_filename),
                     "Graphics_LUTs".to_string(),
                 )),
                 "project" => Some((
-                    project_root
-                        .join("04_Project")
-                        .join(&clip.original_filename),
+                    project_root.join(&proj_dir).join(&clip.original_filename),
                     "Project".to_string(),
                 )),
                 "doc" => Some((
-                    project_root.join("00_Docs").join(&clip.original_filename),
+                    project_root.join(&docs_dir).join(&clip.original_filename),
                     "Docs".to_string(),
                 )),
                 _ => None,
@@ -200,10 +205,8 @@ pub fn build_target_relative_path(
 
             if dud {
                 return Some((
-                    topic_root
-                        .join("99_Duds_Review")
-                        .join(&clip.original_filename),
-                    "99_Duds_Review".to_string(),
+                    topic_root.join(&duds_dir).join(&clip.original_filename),
+                    duds_dir,
                 ));
             }
 
@@ -212,7 +215,7 @@ pub fn build_target_relative_path(
                     let role = effective_video_role(clip);
                     if role == "Export" {
                         return Some((
-                            topic_root.join("05_Exports").join(&clip.original_filename),
+                            topic_root.join(&exp_dir).join(&clip.original_filename),
                             "Export".to_string(),
                         ));
                     }
@@ -229,16 +232,14 @@ pub fn build_target_relative_path(
                     let sub = effective_audio_folder(clip);
                     Some((
                         topic_root
-                            .join("02_Audio")
+                            .join(&audio_dir)
                             .join(sub)
                             .join(&clip.original_filename),
                         sub.to_string(),
                     ))
                 }
                 "graphic" | "lut" => Some((
-                    topic_root
-                        .join("03_Graphics_LUTs")
-                        .join(&clip.original_filename),
+                    topic_root.join(&gfx_dir).join(&clip.original_filename),
                     "Graphics_LUTs".to_string(),
                 )),
                 "project" | "doc" => Some((
@@ -499,18 +500,27 @@ pub fn execute_plan(db: &Database, plan: &DryRunPlan) -> Result<MoveBatchSummary
     db.record_move_batch(&batch_id, &now, &moved_entries)
         .map_err(|e| e.to_string())?;
 
+    let sample_target = moved_entries
+        .first()
+        .map(|(_, _, to)| to.clone())
+        .unwrap_or_default();
+
     Ok(MoveBatchSummary {
         id: batch_id,
         created_at: now,
         moved_count: moved_entries.len(),
         undone: false,
+        sample_target,
     })
 }
 
-pub fn undo_last_batch(db: &Database) -> Result<usize, String> {
-    let Some(batch) = db.get_last_active_batch().map_err(|e| e.to_string())? else {
-        return Err("No recent organize batch to undo.".to_string());
+pub fn undo_batch_by_id(db: &Database, batch_id: &str) -> Result<usize, String> {
+    let Some(batch) = db.get_batch_by_id(batch_id).map_err(|e| e.to_string())? else {
+        return Err("Move batch not found.".to_string());
     };
+    if batch.undone {
+        return Err("This move batch has already been undone.".to_string());
+    }
 
     let entries = db
         .get_batch_entries(&batch.id)
@@ -532,6 +542,132 @@ pub fn undo_last_batch(db: &Database) -> Result<usize, String> {
         .map_err(|e| e.to_string())?;
 
     Ok(reverted)
+}
+
+pub fn undo_last_batch(db: &Database) -> Result<usize, String> {
+    let Some(batch) = db.get_last_active_batch().map_err(|e| e.to_string())? else {
+        return Err("No recent organize batch to undo.".to_string());
+    };
+    undo_batch_by_id(db, &batch.id)
+}
+
+/// Safely removes ONLY empty subdirectories under `root_path` (bottom-up).
+/// Never removes files and never removes `root_path` itself.
+pub fn cleanup_empty_folders(root_path: &Path) -> Result<CleanupEmptyResult, String> {
+    if !root_path.exists() || !root_path.is_dir() {
+        return Err(format!("Folder does not exist: {}", root_path.display()));
+    }
+
+    let mut dirs: Vec<PathBuf> = WalkDir::new(root_path)
+        .contents_first(true)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_dir() && e.path() != root_path)
+        .map(|e| e.path().to_path_buf())
+        .collect();
+
+    // Sort deepest paths first to guarantee empty parents get cleaned after empty children
+    dirs.sort_by(|a, b| b.components().count().cmp(&a.components().count()));
+
+    let mut removed_paths = Vec::new();
+    for dir in dirs {
+        if let Ok(mut entries) = std::fs::read_dir(&dir) {
+            if entries.next().is_none() && std::fs::remove_dir(&dir).is_ok() {
+                removed_paths.push(dir.to_string_lossy().to_string());
+            }
+        }
+    }
+
+    Ok(CleanupEmptyResult {
+        removed_count: removed_paths.len(),
+        removed_paths,
+    })
+}
+
+/// Detects exact duplicates (same file size + filename/duration) and visual near-duplicates
+/// using local CLIP embeddings (cosine >= 0.965).
+pub fn find_duplicate_clips(
+    clips: &[ClipRecord],
+    vision_embeddings: &HashMap<String, Vec<f32>>,
+) -> Vec<DuplicateGroup> {
+    let mut groups: Vec<DuplicateGroup> = Vec::new();
+    let mut assigned: HashSet<String> = HashSet::new();
+
+    // 1. Exact duplicate file size + duration (or same filename + file size)
+    let mut by_exact: HashMap<(String, i64), Vec<&ClipRecord>> = HashMap::new();
+    for clip in clips {
+        if clip.file_size <= 0 {
+            continue;
+        }
+        let key = (clip.original_filename.to_lowercase(), clip.file_size);
+        by_exact.entry(key).or_default().push(clip);
+    }
+
+    for (_, bucket) in by_exact {
+        if bucket.len() >= 2 {
+            let mut list = Vec::new();
+            for c in bucket {
+                assigned.insert(c.id.clone());
+                list.push(c.clone());
+            }
+            groups.push(DuplicateGroup {
+                id: Uuid::new_v4().to_string(),
+                reason: "Exact filename & byte-size duplicate".to_string(),
+                similarity: 1.0,
+                clips: list,
+            });
+        }
+    }
+
+    // 2. Visual near-duplicates via CLIP cosine similarity (>= 0.965)
+    let embedded_videos: Vec<(&ClipRecord, &Vec<f32>)> = clips
+        .iter()
+        .filter(|c| c.media_type == "video" && !assigned.contains(&c.id))
+        .filter_map(|c| vision_embeddings.get(&c.id).map(|e| (c, e)))
+        .collect();
+
+    let mut used_visual: HashSet<usize> = HashSet::new();
+    for i in 0..embedded_videos.len() {
+        if used_visual.contains(&i) {
+            continue;
+        }
+        let (ci, ei) = embedded_videos[i];
+        let mut cluster = vec![ci.clone()];
+        let mut min_sim = 1.0_f32;
+
+        for j in (i + 1)..embedded_videos.len() {
+            if used_visual.contains(&j) {
+                continue;
+            }
+            let (cj, ej) = embedded_videos[j];
+            if ei.len() != ej.len() {
+                continue;
+            }
+            let dur_diff = (ci.duration_sec - cj.duration_sec).abs();
+            let max_dur = ci.duration_sec.max(cj.duration_sec).max(1.0);
+            if dur_diff > max_dur * 0.65 && dur_diff > 6.0 {
+                continue;
+            }
+            let sim = cosine_similarity(ei, ej);
+            if sim >= 0.965 {
+                used_visual.insert(j);
+                min_sim = min_sim.min(sim);
+                cluster.push(cj.clone());
+            }
+        }
+
+        if cluster.len() >= 2 {
+            used_visual.insert(i);
+            groups.push(DuplicateGroup {
+                id: Uuid::new_v4().to_string(),
+                reason: "Near-duplicate visual take (CLIP match)".to_string(),
+                similarity: min_sim,
+                clips: cluster,
+            });
+        }
+    }
+
+    groups
 }
 
 #[cfg(test)]
@@ -582,6 +718,9 @@ mod tests {
             transcript: String::new(),
             ai_analyzed: !role.is_empty(),
             similarity_score: None,
+            bpm: 0,
+            waveform_peaks: Vec::new(),
+            is_offline: false,
         }
     }
 
@@ -719,6 +858,36 @@ mod tests {
         let reverted = undo_last_batch(&db).unwrap();
         assert_eq!(reverted, 3);
         assert!(f_aroll.exists() && f_dud.exists() && f_sfx.exists());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn cleans_only_empty_folders_and_detects_duplicates() {
+        let base = std::env::temp_dir().join(format!("fo_clean_{}", Uuid::new_v4()));
+        let empty_nested = base.join("2026-01_Old").join("01_RAW");
+        let keep_dir = base.join("Phitopolis");
+        std::fs::create_dir_all(&empty_nested).unwrap();
+        std::fs::create_dir_all(&keep_dir).unwrap();
+        std::fs::write(keep_dir.join("keep.mp4"), b"data").unwrap();
+
+        let res = cleanup_empty_folders(&base).unwrap();
+        assert_eq!(res.removed_count, 2);
+        assert!(!base.join("2026-01_Old").exists());
+        assert!(keep_dir.join("keep.mp4").exists());
+
+        // Duplicate detection: exact + visual near-duplicate
+        let c1 = sample_asset("C0001.MP4", "video", "client", "P", "B-Roll", 24.0, "2026-12-01");
+        let c2 = sample_asset("C0001.MP4", "video", "client", "P", "B-Roll", 24.0, "2026-12-01");
+        let c3 = sample_asset("C0002.MP4", "video", "client", "P", "B-Roll", 24.0, "2026-12-01");
+        let c4 = sample_asset("C0003.MP4", "video", "client", "P", "B-Roll", 24.0, "2026-12-01");
+
+        let mut embs = HashMap::new();
+        embs.insert(c3.id.clone(), vec![0.6, 0.8, 0.0]);
+        embs.insert(c4.id.clone(), vec![0.61, 0.792, 0.0]);
+
+        let dups = find_duplicate_clips(&[c1, c2, c3, c4], &embs);
+        assert_eq!(dups.len(), 2);
 
         let _ = std::fs::remove_dir_all(&base);
     }

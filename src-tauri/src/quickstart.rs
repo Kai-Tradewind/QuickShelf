@@ -154,44 +154,80 @@ pub fn run_project_quickstart(
         return Err("Please enter a Project or Topic name.".to_string());
     }
 
-    let (project_root, subfolders): (PathBuf, Vec<&str>) = if req.bucket == "social" {
+    let raw_dir = sanitize_segment(&settings.client_raw_folder, "01_RAW");
+    let audio_dir = sanitize_segment(&settings.client_audio_folder, "02_Audio");
+    let gfx_dir = sanitize_segment(&settings.client_graphics_folder, "03_Graphics_LUTs");
+    let proj_dir = sanitize_segment(&settings.client_project_folder, "04_Project");
+    let exp_dir = sanitize_segment(&settings.client_exports_folder, "05_Exports");
+    let docs_dir = sanitize_segment(&settings.client_docs_folder, "00_Docs");
+    let duds_dir = sanitize_segment(&settings.duds_folder, "99_Duds_Review");
+
+    let (project_root, mut subfolders): (PathBuf, Vec<String>) = if req.bucket == "social" {
         let fmt = sanitize_segment(&req.social_format, "Reels");
         (
             Path::new(root).join("Social").join(fmt).join(&name_clean),
             vec![
-                "01_Footage",
-                "02_Audio/Dialogue_VO",
-                "02_Audio/Music",
-                "02_Audio/SFX",
-                "03_Graphics_LUTs",
-                "04_Project_Docs",
-                "05_Exports",
-                "99_Duds_Review",
+                "01_Footage".to_string(),
+                format!("{}/Dialogue_VO", audio_dir),
+                format!("{}/Music", audio_dir),
+                format!("{}/SFX", audio_dir),
+                gfx_dir.clone(),
+                "04_Project_Docs".to_string(),
+                exp_dir.clone(),
+                duds_dir.clone(),
             ],
         )
     } else {
         (
             Path::new(root).join("Clients").join(&name_clean),
             vec![
-                "00_Docs",
-                "01_RAW",
-                "02_Audio/Dialogue_VO",
-                "02_Audio/Music",
-                "02_Audio/SFX",
-                "03_Graphics_LUTs",
-                "04_Project",
-                "05_Exports",
-                "99_Duds_Review",
+                docs_dir.clone(),
+                raw_dir.clone(),
+                format!("{}/Dialogue_VO", audio_dir),
+                format!("{}/Music", audio_dir),
+                format!("{}/SFX", audio_dir),
+                gfx_dir.clone(),
+                proj_dir.clone(),
+                exp_dir.clone(),
+                duds_dir.clone(),
             ],
         )
     };
+
+    for extra in settings.extra_project_folders.split(',') {
+        let clean_extra = sanitize_segment(extra, "");
+        if !clean_extra.is_empty() && !subfolders.contains(&clean_extra) {
+            subfolders.push(clean_extra);
+        }
+    }
 
     std::fs::create_dir_all(&project_root).map_err(|e| e.to_string())?;
     let mut created_folders = Vec::new();
     for sub in &subfolders {
         let full = project_root.join(sub);
         std::fs::create_dir_all(&full).map_err(|e| e.to_string())?;
-        created_folders.push(sub.to_string());
+        created_folders.push(sub.clone());
+    }
+
+    // Optional: seed a starter DaVinci Resolve .drp template inside the Project folder
+    let tpl_str = settings.resolve_template_path.trim();
+    if !tpl_str.is_empty() {
+        let tpl_path = Path::new(tpl_str);
+        if tpl_path.exists() && tpl_path.is_file() {
+            let ext = tpl_path
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("drp");
+            let proj_target_dir = if req.bucket == "social" {
+                project_root.join("04_Project_Docs")
+            } else {
+                project_root.join(&proj_dir)
+            };
+            let dst_drp = proj_target_dir.join(format!("{}.{}", name_clean, ext));
+            if !dst_drp.exists() {
+                let _ = std::fs::copy(tpl_path, &dst_drp);
+            }
+        }
     }
 
     let mut copied_count = 0usize;
@@ -232,14 +268,14 @@ pub fn run_project_quickstart(
             let video_base = if req.bucket == "social" {
                 project_root.join("01_Footage")
             } else {
-                project_root.join("01_RAW")
+                project_root.join(&raw_dir)
             };
-            let audio_base = project_root.join("02_Audio");
-            let gfx_base = project_root.join("03_Graphics_LUTs");
+            let audio_base = project_root.join(&audio_dir);
+            let gfx_base = project_root.join(&gfx_dir);
             let docs_base = if req.bucket == "social" {
                 project_root.join("04_Project_Docs")
             } else {
-                project_root.join("00_Docs")
+                project_root.join(&docs_dir)
             };
 
             for (src_file, mut probed) in probed_files {
@@ -268,7 +304,7 @@ pub fn run_project_quickstart(
                         if req.bucket == "social" {
                             docs_base.join(fname)
                         } else {
-                            project_root.join("04_Project").join(fname)
+                            project_root.join(&proj_dir).join(fname)
                         }
                     }
                     _ => docs_base.join(fname),

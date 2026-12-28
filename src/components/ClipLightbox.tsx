@@ -6,6 +6,7 @@ import {
   FileText,
   FolderOpen,
   Loader2,
+  Mic,
   Music,
   Sparkles,
   Star,
@@ -22,6 +23,7 @@ interface ClipLightboxProps {
   onPrev: () => void;
   onNext: () => void;
   onPatch: (clipId: string, patch: ClipMetaPatch) => Promise<void>;
+  onTranscribe?: (clip: ClipRecord) => Promise<void>;
   onReveal: (path: string) => void;
 }
 
@@ -47,11 +49,13 @@ export function ClipLightbox({
   onPrev,
   onNext,
   onPatch,
+  onTranscribe,
   onReveal,
 }: ClipLightboxProps) {
   const [proxyUrl, setProxyUrl] = useState<string | null>(null);
   const [loadingProxy, setLoadingProxy] = useState(false);
   const [proxyError, setProxyError] = useState<string | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
   const [targetPreview, setTargetPreview] = useState<string | null>(null);
   const mediaRef = useRef<HTMLMediaElement | null>(null);
 
@@ -267,6 +271,7 @@ export function ClipLightbox({
                 <p className="text-sm font-medium text-zinc-100">{clip.originalFilename}</p>
                 <p className="text-xs text-zinc-500">
                   {[
+                    clip.bpm > 0 ? `${clip.bpm} BPM` : "",
                     clip.artistOrAlbum,
                     clip.audioChannels === 1 ? "Mono" : clip.audioChannels >= 2 ? "Stereo" : "",
                     clip.sampleRate > 0 ? `${clip.sampleRate} Hz` : "",
@@ -275,6 +280,27 @@ export function ClipLightbox({
                     .join(" · ")}
                 </p>
               </div>
+              {clip.waveformPeaks && clip.waveformPeaks.length > 0 && (
+                <div
+                  className="flex h-16 w-full items-end gap-[3px] rounded-lg border border-zinc-800/70 bg-zinc-900/40 px-3 py-2 cursor-pointer"
+                  title="Click waveform to seek"
+                  onClick={(e) => {
+                    const el = mediaRef.current;
+                    if (!el || !el.duration) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    el.currentTime = ratio * el.duration;
+                  }}
+                >
+                  {clip.waveformPeaks.map((v, idx) => (
+                    <span
+                      key={idx}
+                      className="flex-1 rounded-full bg-zinc-400/80 hover:bg-zinc-200 transition-colors"
+                      style={{ height: `${Math.max(10, v)}%` }}
+                    />
+                  ))}
+                </div>
+              )}
               <audio
                 ref={(el) => {
                   mediaRef.current = el;
@@ -293,12 +319,17 @@ export function ClipLightbox({
               className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
             />
           ) : (
-            <div className="flex flex-col items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-10 text-zinc-400">
+            <div className="flex max-w-2xl flex-col items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-8 text-zinc-400">
               <FileText className="h-10 w-10" />
               <p className="text-sm text-zinc-200">{clip.originalFilename}</p>
               <p className="text-xs text-zinc-500">
                 {clip.mediaType.toUpperCase()} · {formatBytes(clip.fileSize)}
               </p>
+              {clip.transcript && (
+                <div className="mt-2 max-h-56 w-full overflow-y-auto rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3 text-left text-xs text-zinc-300 leading-relaxed">
+                  {clip.transcript}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -396,7 +427,41 @@ export function ClipLightbox({
               <span>{clip.aiTags.join(" · ")}</span>
             </div>
           )}
+
+          {onTranscribe && (clip.mediaType === "video" || clip.mediaType === "audio") && (
+            <button
+              type="button"
+              disabled={transcribing}
+              onClick={async () => {
+                setTranscribing(true);
+                try {
+                  await onTranscribe(clip);
+                } finally {
+                  setTranscribing(false);
+                }
+              }}
+              className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-900 disabled:opacity-40"
+            >
+              {transcribing ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Mic className="h-3 w-3" />
+              )}
+              {transcribing
+                ? "Transcribing..."
+                : clip.transcript
+                  ? "Re-Transcribe"
+                  : "Transcribe Speech"}
+            </button>
+          )}
         </div>
+
+        {clip.transcript && clip.mediaType !== "doc" && (
+          <div className="mx-auto mt-2 max-w-5xl rounded-md border border-zinc-800/70 bg-zinc-900/40 px-3 py-1.5 text-[11px] text-zinc-300">
+            <span className="mr-1.5 font-medium text-zinc-500">Speech:</span>
+            {clip.transcript}
+          </div>
+        )}
 
         <div className="mx-auto mt-2.5 flex max-w-5xl items-center justify-between gap-4 border-t border-zinc-900 pt-2 text-[11px] text-zinc-500">
           <span className="truncate font-mono">

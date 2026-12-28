@@ -130,6 +130,7 @@ export function ClipCard({
           .join(" · ")
       : clip.mediaType === "audio"
         ? [
+            clip.bpm > 0 ? `${clip.bpm} BPM` : "",
             clip.codec ? clip.codec.toUpperCase() : "AUDIO",
             clip.audioChannels === 1 ? "Mono" : clip.audioChannels >= 2 ? "Stereo" : "",
             clip.sampleRate > 0 ? `${Math.round(clip.sampleRate / 1000)}kHz` : "",
@@ -179,7 +180,7 @@ export function ClipCard({
             </div>
           )
         ) : clip.mediaType === "audio" ? (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-zinc-900/90 to-zinc-950">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 bg-gradient-to-br from-zinc-900/90 to-zinc-950">
             <audio
               ref={audioRef}
               src={directAssetUrl}
@@ -190,25 +191,40 @@ export function ClipCard({
               type="button"
               onClick={toggleInlineAudio}
               title={audioPlaying ? "Pause audio" : "Quick audition audio"}
-              className={`flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
+              className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
                 audioPlaying
                   ? "border-zinc-200 bg-zinc-100 text-zinc-950"
                   : "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500 hover:bg-zinc-800"
               }`}
             >
               {audioPlaying ? (
-                <Pause className="h-4 w-4 fill-current" />
+                <Pause className="h-3.5 w-3.5 fill-current" />
               ) : clip.aiRole === "SFX" ? (
-                <Volume2 className="h-4 w-4" />
+                <Volume2 className="h-3.5 w-3.5" />
               ) : (
-                <Music className="h-4 w-4" />
+                <Music className="h-3.5 w-3.5" />
               )}
             </button>
-            {clip.artistOrAlbum && (
+            {clip.waveformPeaks && clip.waveformPeaks.length > 0 ? (
+              <div className="flex h-6 w-full max-w-[180px] items-end justify-center gap-[2px]">
+                {clip.waveformPeaks
+                  .filter((_, idx) => idx % 2 === 0)
+                  .slice(0, 24)
+                  .map((v, idx) => (
+                    <span
+                      key={idx}
+                      className={`w-[2px] rounded-full transition-colors ${
+                        audioPlaying ? "bg-zinc-200" : "bg-zinc-600"
+                      }`}
+                      style={{ height: `${Math.max(15, v)}%` }}
+                    />
+                  ))}
+              </div>
+            ) : clip.artistOrAlbum ? (
               <span className="max-w-[85%] truncate text-[10px] text-zinc-400">
                 {clip.artistOrAlbum}
               </span>
-            )}
+            ) : null}
           </div>
         ) : clip.mediaType === "graphic" && isRasterImage(clip.originalFilename) ? (
           <img
@@ -234,8 +250,13 @@ export function ClipCard({
           </div>
         )}
 
-        {/* Top-left bucket & color-coded role pill */}
+        {/* Top-left bucket, offline, & color-coded role pill */}
         <div className="absolute top-2 left-2 flex items-center gap-1">
+          {clip.isOffline && (
+            <span className="rounded border border-rose-500/40 bg-rose-950/90 px-1.5 py-0.5 text-[10px] font-medium text-rose-200 backdrop-blur-sm">
+              Offline
+            </span>
+          )}
           {clip.bucket !== "inbox" && (
             <span className="rounded bg-zinc-950/85 px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase text-zinc-300 backdrop-blur-sm">
               {clip.bucket}

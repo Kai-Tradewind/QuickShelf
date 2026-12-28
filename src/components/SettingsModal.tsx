@@ -2,17 +2,20 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
+  BrainCircuit,
   ChevronDown,
   ChevronRight,
   Download,
   FolderOpen,
   FolderTree,
+  Mic,
   Music,
   RefreshCw,
   Sparkles,
   X,
 } from "lucide-react";
-import type { AiStatus, AppSettings, ToolchainStatus } from "../types";
+import { api } from "../api";
+import type { AiStatus, AppSettings, LocalLlmStatus, ToolchainStatus } from "../types";
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -20,8 +23,10 @@ interface SettingsModalProps {
   aiStatus: AiStatus | null;
   downloadingAi: boolean;
   downloadingClap: boolean;
+  downloadingWhisper: boolean;
   onDownloadAi: () => Promise<void>;
   onDownloadClap: () => Promise<void>;
+  onDownloadWhisper: () => Promise<void>;
   onResetMismatchedAi: () => Promise<void>;
   onClose: () => void;
   onSave: (next: AppSettings) => Promise<void>;
@@ -33,8 +38,10 @@ export function SettingsModal({
   aiStatus,
   downloadingAi,
   downloadingClap,
+  downloadingWhisper,
   onDownloadAi,
   onDownloadClap,
+  onDownloadWhisper,
   onResetMismatchedAi,
   onClose,
   onSave,
@@ -42,6 +49,9 @@ export function SettingsModal({
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [showAdvancedPaths, setShowAdvancedPaths] = useState(false);
+  const [showCustomTemplates, setShowCustomTemplates] = useState(false);
+  const [llmProbe, setLlmProbe] = useState<LocalLlmStatus | null>(null);
+  const [probingLlm, setProbingLlm] = useState(false);
 
   const pickDestination = async () => {
     const selected = await open({
@@ -65,6 +75,31 @@ export function SettingsModal({
     }
   };
 
+  const pickResolveTemplate = async () => {
+    const selected = await open({
+      multiple: false,
+      title: "Select Starter DaVinci Resolve Project Template (.drp)",
+      filters: [{ name: "DaVinci Resolve Project", extensions: ["drp"] }],
+    });
+    if (typeof selected === "string") {
+      setDraft((d) => ({ ...d, resolveTemplatePath: selected }));
+    }
+  };
+
+  const handleTestLlm = async () => {
+    setProbingLlm(true);
+    try {
+      await onSave(draft);
+      const res = await api.probeLocalLlm();
+      setLlmProbe(res);
+      if (res.available && !draft.llmModel && res.activeModel) {
+        setDraft((d) => ({ ...d, llmModel: res.activeModel }));
+      }
+    } finally {
+      setProbingLlm(false);
+    }
+  };
+
   const handleSave = async () => {
     setSaving(true);
     try {
@@ -75,7 +110,7 @@ export function SettingsModal({
     }
   };
 
-  const clientPreview = `Clients/ProjectName/01_RAW/${
+  const clientPreview = `Clients/ProjectName/${draft.clientRawFolder || "01_RAW"}/${
     draft.splitMultidayFootage ? "[YYYY-MM-DD/]" : ""
   }${draft.organizeByRole ? "B-Roll/" : ""}${
     draft.includeFpsSubfolders ? "60fps_SlowMo/" : ""
@@ -179,6 +214,84 @@ export function SettingsModal({
             <p className="rounded bg-zinc-950/90 px-2.5 py-1.5 font-mono text-[10px] text-zinc-400 truncate">
               Example: {clientPreview}
             </p>
+
+            <button
+              type="button"
+              onClick={() => setShowCustomTemplates((v) => !v)}
+              className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+            >
+              {showCustomTemplates ? (
+                <ChevronDown className="h-3 w-3" />
+              ) : (
+                <ChevronRight className="h-3 w-3" />
+              )}
+              Custom Folder Template Names &amp; Resolve .drp Starter
+            </button>
+
+            {showCustomTemplates && (
+              <div className="space-y-2.5 pt-1 border-t border-zinc-800/60">
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      ["clientDocsFolder", "Docs Folder", "00_Docs"],
+                      ["clientRawFolder", "RAW Footage", "01_RAW"],
+                      ["clientAudioFolder", "Audio Folder", "02_Audio"],
+                      ["clientGraphicsFolder", "Graphics & LUTs", "03_Graphics_LUTs"],
+                      ["clientProjectFolder", "Resolve Project", "04_Project"],
+                      ["clientExportsFolder", "Exports Folder", "05_Exports"],
+                      ["dudsFolder", "Duds Quarantine", "99_Duds_Review"],
+                    ] as const
+                  ).map(([field, label, ph]) => (
+                    <div key={field} className="space-y-0.5">
+                      <label className="text-[10px] text-zinc-500">{label}</label>
+                      <input
+                        type="text"
+                        value={draft[field]}
+                        onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
+                        placeholder={ph}
+                        className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200 focus:border-zinc-600 focus:outline-none"
+                      />
+                    </div>
+                  ))}
+                  <div className="space-y-0.5">
+                    <label className="text-[10px] text-zinc-500">Extra Quickstart Folders</label>
+                    <input
+                      type="text"
+                      value={draft.extraProjectFolders}
+                      onChange={(e) =>
+                        setDraft({ ...draft, extraProjectFolders: e.target.value })
+                      }
+                      placeholder="06_Thumbnails, 07_Stills"
+                      className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] text-zinc-500">
+                    Starter DaVinci Resolve Template (.drp, auto-copied on Quickstart)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={draft.resolveTemplatePath}
+                      onChange={(e) =>
+                        setDraft({ ...draft, resolveTemplatePath: e.target.value })
+                      }
+                      placeholder="Optional starter .drp project file"
+                      className="flex-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-200 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={pickResolveTemplate}
+                      className="rounded border border-zinc-800 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-900"
+                    >
+                      Browse
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* C-Log3 LUT & Video Preview */}
@@ -350,6 +463,86 @@ export function SettingsModal({
                   : "Download CLAP Audio AI (~275 MB)"}
               </button>
             )}
+          </div>
+
+          {/* Local Speech AI (Whisper Tiny.en) */}
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/35 p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-zinc-200 font-medium">
+                <Mic className="h-3.5 w-3.5 text-zinc-400" />
+                Local Speech AI (Whisper Tiny.en)
+              </span>
+              <span className={aiStatus?.whisperModelsReady ? "text-emerald-400" : "text-zinc-500"}>
+                {aiStatus?.whisperModelsReady ? "Ready" : "Not downloaded"}
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              Transcribes spoken dialogue in A-Roll interviews &amp; voiceovers locally so you can
+              search spoken phrases and feed real quotes into Creative Studio.
+            </p>
+            {aiStatus?.whisperModelsReady ? (
+              <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-0.5">
+                <span>Provider: {aiStatus.whisperProvider}</span>
+                <span>{aiStatus.transcribedCount} clips transcribed</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={downloadingWhisper}
+                onClick={onDownloadWhisper}
+                className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {downloadingWhisper
+                  ? "Downloading Whisper Speech AI (~43 MB)..."
+                  : "Download Whisper Speech AI (~43 MB)"}
+              </button>
+            )}
+          </div>
+
+          {/* Optional Local LLM for Creative Studio Brainstorming */}
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/35 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-zinc-200 font-medium">
+                <BrainCircuit className="h-3.5 w-3.5 text-zinc-400" />
+                Local LLM Brainstormer (Optional · Ollama / LM Studio)
+              </span>
+              <span className={llmProbe?.available ? "text-emerald-400" : "text-zinc-500"}>
+                {llmProbe
+                  ? llmProbe.available
+                    ? `Connected (${llmProbe.activeModel})`
+                    : "Not detected"
+                  : "Optional"}
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              Creative Studio always works offline out of the box. Optionally connect a local
+              Ollama or LM Studio server on your RTX 5050 for deeper editorial brainstorming.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={draft.llmEndpoint}
+                onChange={(e) => setDraft({ ...draft, llmEndpoint: e.target.value })}
+                placeholder="http://127.0.0.1:11434"
+                className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={draft.llmModel}
+                onChange={(e) => setDraft({ ...draft, llmModel: e.target.value })}
+                placeholder="Auto-detect model (e.g. llama3.2)"
+                className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={probingLlm}
+              onClick={handleTestLlm}
+              className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1 text-[11px] text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+            >
+              {probingLlm ? "Testing..." : "Test Local LLM Connection"}
+            </button>
           </div>
 
           {/* Toolchain status + optional custom FFmpeg paths */}
