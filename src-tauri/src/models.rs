@@ -77,6 +77,7 @@ pub struct AppSettings {
     pub organize_by_role: bool,
     pub dud_handling: String, // "subfolder" | "skip"
     pub include_fps_subfolders: bool,
+    pub split_multiday_footage: bool,
 }
 
 impl Default for AppSettings {
@@ -93,6 +94,7 @@ impl Default for AppSettings {
             organize_by_role: true,
             dud_handling: "subfolder".to_string(),
             include_fps_subfolders: true,
+            split_multiday_footage: true,
         }
     }
 }
@@ -192,7 +194,6 @@ pub struct QuickstartRequest {
     pub bucket: String, // "client" | "social"
     pub project_or_topic: String,
     pub social_format: String, // "Reels" | "YouTube" | "B-Roll_Bank"
-    pub shoot_month: String,   // YYYY-MM
     pub sd_source_path: Option<String>,
 }
 

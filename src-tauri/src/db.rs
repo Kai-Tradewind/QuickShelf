@@ -129,6 +129,7 @@ impl Database {
                 "organize_by_role" => settings.organize_by_role = row.1 == "true",
                 "dud_handling" => settings.dud_handling = row.1,
                 "include_fps_subfolders" => settings.include_fps_subfolders = row.1 == "true",
+                "split_multiday_footage" => settings.split_multiday_footage = row.1 == "true",
                 _ => {}
             }
         }
@@ -153,6 +154,10 @@ impl Database {
             (
                 "include_fps_subfolders",
                 settings.include_fps_subfolders.to_string(),
+            ),
+            (
+                "split_multiday_footage",
+                settings.split_multiday_footage.to_string(),
             ),
         ];
 
@@ -374,6 +379,23 @@ impl Database {
         )?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         Ok(rows.flatten().collect())
+    }
+
+    pub fn count_project_video_days(&self, bucket: &str, project_or_topic: &str) -> Result<usize> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(DISTINCT SUBSTR(shoot_date, 1, 10))
+             FROM clips
+             WHERE media_type = 'video'
+               AND bucket = ?1
+               AND LOWER(TRIM(project_or_topic)) = LOWER(TRIM(?2))
+               AND LENGTH(shoot_date) >= 10
+               AND status != 'reject'
+               AND LOWER(ai_role) != 'dud'
+               AND LOWER(ai_role) != 'export'",
+            params![bucket, project_or_topic],
+            |r| r.get(0),
+        )?;
+        Ok(count as usize)
     }
 
     pub fn update_filmstrip_path(&self, clip_id: &str, filmstrip_path: &str) -> Result<()> {

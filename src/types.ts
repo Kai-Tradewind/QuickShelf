@@ -68,6 +68,7 @@ export interface AppSettings {
   organizeByRole: boolean;
   dudHandling: "subfolder" | "skip" | string;
   includeFpsSubfolders: boolean;
+  splitMultidayFootage: boolean;
 }
 
 export interface ToolchainStatus {
@@ -149,7 +150,6 @@ export interface QuickstartRequest {
   bucket: "client" | "social";
   projectOrTopic: string;
   socialFormat: string;
-  shootMonth: string;
   sdSourcePath: string | null;
 }
 

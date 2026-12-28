@@ -4,6 +4,7 @@ use crate::models::{
     AppSettings, ClipRecord, QuickstartRequest, QuickstartResult, RemovableDriveInfo,
 };
 use crate::organizer::sanitize_segment;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
@@ -113,7 +114,6 @@ fn safe_copy_verified(src: &Path, dst: &Path) -> Result<bool, String> {
     if dst.exists() {
         let dst_len = std::fs::metadata(dst).map_err(|e| e.to_string())?.len();
         if dst_len == src_len {
-            // Identical file already safely offloaded — skip without duplicating
             return Ok(false);
         }
         return Err(format!(
@@ -136,8 +136,10 @@ fn safe_copy_verified(src: &Path, dst: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Scaffolds a full DaVinci Resolve–ready project folder tree on disk and optionally
+/// Scaffolds ONE master project folder separated by asset type on disk, and optionally
 /// safely COPIES + verifies media straight off an SD card (never deleting from the card!).
+/// If the SD card contains multiple shoot days of video footage, videos are automatically
+/// placed inside `01_RAW/<YYYY-MM-DD>/` (or `01_Footage/<YYYY-MM-DD>/` for Social).
 pub fn run_project_quickstart(
     db: &Database,
     settings: &AppSettings,
@@ -152,37 +154,27 @@ pub fn run_project_quickstart(
         return Err("Please enter a Project or Topic name.".to_string());
     }
 
-    let ym = if req.shoot_month.trim().len() >= 7 {
-        req.shoot_month.trim()[..7].to_string()
-    } else {
-        chrono::Local::now().format("%Y-%m").to_string()
-    };
-
     let (project_root, subfolders): (PathBuf, Vec<&str>) = if req.bucket == "social" {
         let fmt = sanitize_segment(&req.social_format, "Reels");
         (
             Path::new(root).join("Social").join(fmt).join(&name_clean),
             vec![
-                "A-Roll",
-                "B-Roll",
-                "Audio/Dialogue_VO",
-                "Audio/Music",
-                "Audio/SFX",
-                "Graphics_LUTs",
-                "Project_Docs",
-                "Exports",
+                "01_Footage",
+                "02_Audio/Dialogue_VO",
+                "02_Audio/Music",
+                "02_Audio/SFX",
+                "03_Graphics_LUTs",
+                "04_Project_Docs",
+                "05_Exports",
                 "99_Duds_Review",
             ],
         )
     } else {
         (
-            Path::new(root)
-                .join("Clients")
-                .join(format!("{}_{}", ym, name_clean)),
+            Path::new(root).join("Clients").join(&name_clean),
             vec![
                 "00_Docs",
-                "01_RAW/A-Roll",
-                "01_RAW/B-Roll",
+                "01_RAW",
                 "02_Audio/Dialogue_VO",
                 "02_Audio/Music",
                 "02_Audio/SFX",
@@ -210,26 +202,10 @@ pub fn run_project_quickstart(
         let src_dir = Path::new(sd_src.trim());
         if !sd_src.trim().is_empty() && src_dir.exists() {
             let ffprobe_bin = resolve_binary(&settings.ffprobe_path, "ffprobe");
-            let video_staging = if req.bucket == "social" {
-                project_root.clone()
-            } else {
-                project_root.join("01_RAW")
-            };
-            let audio_base = if req.bucket == "social" {
-                project_root.join("Audio")
-            } else {
-                project_root.join("02_Audio")
-            };
-            let gfx_base = if req.bucket == "social" {
-                project_root.join("Graphics_LUTs")
-            } else {
-                project_root.join("03_Graphics_LUTs")
-            };
-            let docs_base = if req.bucket == "social" {
-                project_root.join("Project_Docs")
-            } else {
-                project_root.join("00_Docs")
-            };
+
+            // First pass: probe all media on the card so we know whether video spans multiple shoot days
+            let mut probed_files: Vec<(PathBuf, ClipRecord)> = Vec::new();
+            let mut video_days: HashSet<String> = HashSet::new();
 
             for entry in WalkDir::new(src_dir).into_iter().filter_map(|e| e.ok()) {
                 if !entry.file_type().is_file() {
@@ -244,15 +220,41 @@ pub fn run_project_quickstart(
                 let Some(media_type) = classify_extension(&ext) else {
                     continue;
                 };
+                let probed = probe_asset(src_file, media_type, &ffprobe_bin);
+                if media_type == "video" && probed.shoot_date.len() >= 10 {
+                    video_days.insert(probed.shoot_date[..10].to_string());
+                }
+                probed_files.push((src_file.to_path_buf(), probed));
+            }
 
+            let split_video_by_day = settings.split_multiday_footage && video_days.len() > 1;
+
+            let video_base = if req.bucket == "social" {
+                project_root.join("01_Footage")
+            } else {
+                project_root.join("01_RAW")
+            };
+            let audio_base = project_root.join("02_Audio");
+            let gfx_base = project_root.join("03_Graphics_LUTs");
+            let docs_base = if req.bucket == "social" {
+                project_root.join("04_Project_Docs")
+            } else {
+                project_root.join("00_Docs")
+            };
+
+            for (src_file, mut probed) in probed_files {
                 let Some(fname) = src_file.file_name() else {
                     continue;
                 };
 
-                // Probe on SD card first so audio routes straight to Dialogue_VO / Music / SFX
-                let mut probed = probe_asset(src_file, media_type, &ffprobe_bin);
-                let dst_file = match media_type {
-                    "video" => video_staging.join(fname),
+                let dst_file = match probed.media_type.as_str() {
+                    "video" => {
+                        if split_video_by_day && probed.shoot_date.len() >= 10 {
+                            video_base.join(&probed.shoot_date[..10]).join(fname)
+                        } else {
+                            video_base.join(fname)
+                        }
+                    }
                     "audio" => {
                         let sub = if probed.ai_role.is_empty() {
                             "Music"
@@ -272,19 +274,18 @@ pub fn run_project_quickstart(
                     _ => docs_base.join(fname),
                 };
 
-                match safe_copy_verified(src_file, &dst_file)? {
+                match safe_copy_verified(&src_file, &dst_file)? {
                     true => copied_count += 1,
                     false => skipped_existing_count += 1,
                 }
 
-                // Register offloaded clip in SQLite pre-assigned to this new project
                 let dst_str = dst_file.to_string_lossy().to_string();
                 probed.current_path = dst_str.clone();
                 probed.original_path = dst_str;
                 probed.bucket = req.bucket.clone();
                 probed.project_or_topic = req.project_or_topic.trim().to_string();
                 probed.social_format = req.social_format.clone();
-                probed.organized = media_type != "video"; // Video stays ready for AI A-Roll/B-Roll/Dud triage!
+                probed.organized = probed.media_type != "video";
 
                 let saved = db
                     .upsert_scanned_clip(&probed)
@@ -311,7 +312,7 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn quickstart_creates_resolve_skeleton_and_safely_copies_sd_card() {
+    fn quickstart_creates_master_project_folder_and_safely_copies_sd_card() {
         let base = std::env::temp_dir().join(format!("fo_qs_{}", Uuid::new_v4()));
         let sd_dir = base.join("SD_CARD").join("DCIM").join("100CANON");
         let dst_dir = base.join("FootageRoot");
@@ -331,7 +332,6 @@ mod tests {
             bucket: "client".to_string(),
             project_or_topic: "Nike Spec".to_string(),
             social_format: "Reels".to_string(),
-            shoot_month: "2026-12".to_string(),
             sd_source_path: Some(base.join("SD_CARD").to_string_lossy().to_string()),
         };
 
@@ -339,12 +339,11 @@ mod tests {
         assert_eq!(res.copied_count, 2);
         assert_eq!(res.imported_clips.len(), 2);
 
-        let proj = dst_dir.join("Clients").join("2026-12_Nike_Spec");
+        // ONE master folder `Clients/Nike_Spec` (no date prefix!)
+        let proj = dst_dir.join("Clients").join("Nike_Spec");
         assert!(proj.join("00_Docs").exists());
-        assert!(proj.join("01_RAW/A-Roll").exists());
-        assert!(proj.join("01_RAW/B-Roll").exists());
-        assert!(proj.join("02_Audio/SFX/whoosh_sfx.wav").exists());
         assert!(proj.join("01_RAW/C0501.MP4").exists());
+        assert!(proj.join("02_Audio/SFX/whoosh_sfx.wav").exists());
         assert!(proj.join("04_Project").exists());
         assert!(proj.join("99_Duds_Review").exists());
 
@@ -352,10 +351,86 @@ mod tests {
         assert!(sd_vid.exists());
         assert!(sd_sfx.exists());
 
-        // Running again skips identical files cleanly
         let res2 = run_project_quickstart(&db, &settings, &req).unwrap();
         assert_eq!(res2.copied_count, 0);
         assert_eq!(res2.skipped_existing_count, 2);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn quickstart_splits_only_video_by_date_when_sd_card_spans_multiple_days() {
+        use std::time::{Duration, SystemTime};
+
+        let base = std::env::temp_dir().join(format!("fo_qs_multi_{}", Uuid::new_v4()));
+        let sd_dir = base.join("SD_CARD").join("DCIM").join("100CANON");
+        let dst_dir = base.join("FootageRoot");
+        std::fs::create_dir_all(&sd_dir).unwrap();
+        std::fs::create_dir_all(&dst_dir).unwrap();
+
+        let day1_vid = sd_dir.join("C0601.MP4");
+        let day2_vid = sd_dir.join("C0602.MP4");
+        let audio_file = sd_dir.join("bgm_track.wav");
+        std::fs::write(&day1_vid, b"day1_video").unwrap();
+        std::fs::write(&day2_vid, b"day2_video").unwrap();
+        std::fs::write(&audio_file, b"audio_track").unwrap();
+
+        // Set day1_vid modified time to 5 days earlier so SD card clearly spans 2 shoot days
+        let earlier = SystemTime::now() - Duration::from_secs(86400 * 5);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&day1_vid)
+            .unwrap()
+            .set_modified(earlier)
+            .unwrap();
+
+        let db = Database::open(&base.join("qs_multi.db")).unwrap();
+        let mut settings = AppSettings::default();
+        settings.destination_root = dst_dir.to_string_lossy().to_string();
+        settings.split_multiday_footage = true;
+
+        let req = QuickstartRequest {
+            bucket: "client".to_string(),
+            project_or_topic: "Phitopolis Year End".to_string(),
+            social_format: "Reels".to_string(),
+            sd_source_path: Some(base.join("SD_CARD").to_string_lossy().to_string()),
+        };
+
+        let res = run_project_quickstart(&db, &settings, &req).unwrap();
+        assert_eq!(res.copied_count, 3);
+
+        // Still ONE master project folder `Clients/Phitopolis_Year_End`
+        let proj = dst_dir.join("Clients").join("Phitopolis_Year_End");
+        let v1 = res
+            .imported_clips
+            .iter()
+            .find(|c| c.original_filename == "C0601.MP4")
+            .unwrap();
+        let v2 = res
+            .imported_clips
+            .iter()
+            .find(|c| c.original_filename == "C0602.MP4")
+            .unwrap();
+        let aud = res
+            .imported_clips
+            .iter()
+            .find(|c| c.original_filename == "bgm_track.wav")
+            .unwrap();
+
+        assert_ne!(v1.shoot_date[..10], v2.shoot_date[..10]);
+        assert!(proj
+            .join("01_RAW")
+            .join(&v1.shoot_date[..10])
+            .join("C0601.MP4")
+            .exists());
+        assert!(proj
+            .join("01_RAW")
+            .join(&v2.shoot_date[..10])
+            .join("C0602.MP4")
+            .exists());
+        // Audio stays in unified 02_Audio/ — never split by date
+        assert!(aud.current_path.contains("02_Audio"));
+        assert!(!aud.current_path.contains(&v1.shoot_date[..10]));
 
         let _ = std::fs::remove_dir_all(&base);
     }

@@ -21,8 +21,7 @@ interface QuickstartModalProps {
 
 const CLIENT_SKELETON = [
   "00_Docs/",
-  "01_RAW/A-Roll/",
-  "01_RAW/B-Roll/",
+  "01_RAW/ (+YYYY-MM-DD if multi-day)",
   "02_Audio/Dialogue_VO/",
   "02_Audio/Music/",
   "02_Audio/SFX/",
@@ -33,14 +32,13 @@ const CLIENT_SKELETON = [
 ];
 
 const SOCIAL_SKELETON = [
-  "A-Roll/",
-  "B-Roll/",
-  "Audio/Dialogue_VO/",
-  "Audio/Music/",
-  "Audio/SFX/",
-  "Graphics_LUTs/",
-  "Project_Docs/",
-  "Exports/",
+  "01_Footage/ (+YYYY-MM-DD if multi-day)",
+  "02_Audio/Dialogue_VO/",
+  "02_Audio/Music/",
+  "02_Audio/SFX/",
+  "03_Graphics_LUTs/",
+  "04_Project_Docs/",
+  "05_Exports/",
   "99_Duds_Review/",
 ];
 
@@ -53,10 +51,6 @@ export function QuickstartModal({
   const [bucket, setBucket] = useState<"client" | "social">("client");
   const [projectName, setProjectName] = useState("");
   const [socialFormat, setSocialFormat] = useState("Reels");
-  const [shootMonth, setShootMonth] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  });
   const [drives, setDrives] = useState<RemovableDriveInfo[]>([]);
   const [loadingDrives, setLoadingDrives] = useState(false);
   const [sdSourcePath, setSdSourcePath] = useState("");
@@ -111,7 +105,6 @@ export function QuickstartModal({
         bucket,
         projectOrTopic: projectName.trim(),
         socialFormat,
-        shootMonth,
         sdSourcePath: sdSourcePath.trim() ? sdSourcePath.trim() : null,
       });
       onCompleted(res);
@@ -126,7 +119,7 @@ export function QuickstartModal({
   const cleanName = projectName.trim().replace(/\s+/g, "_") || "New_Project";
   const rootPreview =
     bucket === "client"
-      ? `Clients/${shootMonth}_${cleanName}/`
+      ? `Clients/${cleanName}/`
       : `Social/${socialFormat}/${cleanName}/`;
 
   return (
@@ -179,33 +172,33 @@ export function QuickstartModal({
             ))}
           </div>
 
-          {/* Name & Month/Format */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="col-span-2 space-y-1">
+          {/* Master Project / Topic Name & Social Format */}
+          {bucket === "client" ? (
+            <div className="space-y-1">
               <label className="block text-[11px] text-zinc-400">
-                {bucket === "client" ? "Client / Project Name" : "Topic / Series Name"}
+                Client / Project Master Folder Name
               </label>
               <input
                 type="text"
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
-                placeholder={bucket === "client" ? "Nike_Campaign" : "Tokyo_Vlog"}
+                placeholder="Phitopolis_Year_End_Video"
                 className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
               />
             </div>
-
-            {bucket === "client" ? (
-              <div className="space-y-1">
-                <label className="block text-[11px] text-zinc-400">Shoot Month</label>
+          ) : (
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="col-span-2 space-y-1">
+                <label className="block text-[11px] text-zinc-400">Topic / Series Name</label>
                 <input
                   type="text"
-                  value={shootMonth}
-                  onChange={(e) => setShootMonth(e.target.value)}
-                  placeholder="2026-12"
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                  value={projectName}
+                  onChange={(e) => setProjectName(e.target.value)}
+                  placeholder="Tokyo_Vlog"
+                  className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
                 />
               </div>
-            ) : (
+
               <div className="space-y-1">
                 <label className="block text-[11px] text-zinc-400">Format</label>
                 <select
@@ -218,8 +211,8 @@ export function QuickstartModal({
                   <option value="B-Roll_Bank">B-Roll Bank</option>
                 </select>
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* SD Card / Removable Media Source */}
           <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/35 p-3.5 space-y-2.5">

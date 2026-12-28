@@ -4,9 +4,9 @@ A lightweight, minimal **Rust + Tauri v2** desktop application for organizing, p
 
 ## Key Features
 * **C-Log3 → Rec.709 Previews & Playable Lightbox:** Fast single-decoder hover-scrub filmstrips and on-demand 720p Rec.709 H.264 playback proxies using NVIDIA NVDEC (originals untouched; optional custom `.cube` LUT).
-* **Safe Role-Based Folder Organization + 1-Click Undo:** Automatically routes clips while preserving original filenames for DaVinci Resolve relinking:
-  * **Client Projects:** `00_Docs/`, `01_RAW/<A-Roll|B-Roll|Unclassified>/<24fps|30fps|60fps_SlowMo>/`, `02_Audio/<Dialogue_VO|Music|SFX>/`, `03_Graphics_LUTs/`, `04_Project/`, `05_Exports/`, `99_Duds_Review/`
-  * **Social Media:** `Social/<Reels|YouTube|B-Roll_Bank>/<Topic>/<Role>/`
+* **Safe Project-First Folder Organization + 1-Click Undo:** Creates one unified master folder per project/client, separates assets by type, and only classifies video footage by shoot date (`YYYY-MM-DD`) when a project or SD card spans multiple days—while always preserving original filenames for DaVinci Resolve relinking:
+  * **Client Projects:** `Clients/<ProjectName>/` → `00_Docs/`, `01_RAW/[YYYY-MM-DD/]<A-Roll|B-Roll|Unclassified>/<24fps|30fps|60fps_SlowMo>/`, `02_Audio/<Dialogue_VO|Music|SFX>/`, `03_Graphics_LUTs/`, `04_Project/`, `05_Exports/`, `99_Duds_Review/`
+  * **Social Media:** `Social/<Reels|YouTube|B-Roll_Bank>/<Topic>/` → `01_Footage/[YYYY-MM-DD/]<Role>/`, `02_Audio/<Dialogue_VO|Music|SFX>/`, `03_Graphics_LUTs/`, `04_Project_Docs/`, `05_Exports/`, `99_Duds_Review/`
   * **Reusable Assets Bank:** `Assets/Audio/<SFX|Music>/`, `Assets/LUTs/`, `Assets/Graphics/`, `Assets/B-Roll_Bank/`
 * **SD Card Offload & Project Quickstart:** Auto-detects camera cards (`DCIM/`), scaffolds the full Resolve folder skeleton, and safely **copies + byte-verifies** media without deleting from the SD card.
 * **100% Local AI Search & Triage:**

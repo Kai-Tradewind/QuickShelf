@@ -180,7 +180,14 @@ fn preview_clip_target(
     let db = state.db.lock().map_err(|e| e.to_string())?;
     let clip = db.get_clip_by_id(&clip_id).map_err(|e| e.to_string())?;
     let settings = db.get_settings().map_err(|e| e.to_string())?;
-    Ok(organizer::preview_relative_path(&clip, &settings))
+    let project_days = db
+        .count_project_video_days(&clip.bucket, &clip.project_or_topic)
+        .unwrap_or(1);
+    Ok(organizer::preview_relative_path(
+        &clip,
+        &settings,
+        project_days > 1,
+    ))
 }
 
 #[tauri::command]

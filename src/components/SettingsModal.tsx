@@ -75,9 +75,11 @@ export function SettingsModal({
     }
   };
 
-  const clientPreview = `Clients/2026-12_Client/01_RAW/${
-    draft.organizeByRole ? "B-Roll/" : ""
-  }${draft.includeFpsSubfolders ? "60fps_SlowMo/" : ""}C0042.MP4`;
+  const clientPreview = `Clients/ProjectName/01_RAW/${
+    draft.splitMultidayFootage ? "[YYYY-MM-DD/]" : ""
+  }${draft.organizeByRole ? "B-Roll/" : ""}${
+    draft.includeFpsSubfolders ? "60fps_SlowMo/" : ""
+  }C0042.MP4`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-6">
@@ -121,6 +123,18 @@ export function SettingsModal({
                 </button>
               </div>
             </div>
+
+            <label className="flex items-center justify-between cursor-pointer">
+              <span className="text-zinc-300">
+                Split video footage by shoot date (YYYY-MM-DD) if multi-day
+              </span>
+              <input
+                type="checkbox"
+                checked={draft.splitMultidayFootage}
+                onChange={(e) => setDraft({ ...draft, splitMultidayFootage: e.target.checked })}
+                className="accent-zinc-200"
+              />
+            </label>
 
             <label className="flex items-center justify-between cursor-pointer">
               <span className="text-zinc-300">

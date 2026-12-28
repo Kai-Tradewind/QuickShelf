@@ -305,6 +305,7 @@ export function App() {
     settings?.organizeByRole,
     settings?.dudHandling,
     settings?.includeFpsSubfolders,
+    settings?.splitMultidayFootage,
   ]);
 
   const handleDownloadAi = async () => {
