@@ -1,4 +1,4 @@
-use crate::ai::{cosine_similarity, l2_normalize};
+use crate::ai::{cosine_similarity, l2_normalize, shared_ort_env};
 use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -129,11 +129,9 @@ impl AudioAiEngine {
         let env = match &self.ort_env {
             Some(e) => e.clone(),
             None => {
-                let created = ort::init()
-                    .build()
-                    .map_err(|e| format!("Failed to initialize ONNX Runtime for CLAP: {}", e))?;
-                self.ort_env = Some(created.clone());
-                created
+                let shared = shared_ort_env()?;
+                self.ort_env = Some(shared.clone());
+                shared
             }
         };
 

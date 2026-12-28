@@ -1,3 +1,4 @@
+use crate::ai::shared_ort_env;
 use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -105,11 +106,9 @@ impl WhisperEngine {
         let env = match &self.ort_env {
             Some(e) => e.clone(),
             None => {
-                let created = ort::init()
-                    .build()
-                    .map_err(|e| format!("Failed to init ONNX Runtime for Whisper: {}", e))?;
-                self.ort_env = Some(created.clone());
-                created
+                let shared = shared_ort_env()?;
+                self.ort_env = Some(shared.clone());
+                shared
             }
         };
 

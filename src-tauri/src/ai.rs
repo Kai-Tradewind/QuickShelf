@@ -10,7 +10,25 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 use tokenizers::Tokenizer;
+
+static SHARED_ORT_ENV: OnceLock<Mutex<Option<Environment>>> = OnceLock::new();
+
+/// Returns the single process-wide ONNX Runtime Environment shared across CLIP, CLAP, and Whisper.
+/// ONNX Runtime forbids creating more than one Environment per process.
+pub fn shared_ort_env() -> Result<Environment, String> {
+    let lock = SHARED_ORT_ENV.get_or_init(|| Mutex::new(None));
+    let mut guard = lock.lock().map_err(|e| format!("ORT env lock error: {}", e))?;
+    if let Some(ref existing) = *guard {
+        return Ok(existing.clone());
+    }
+    let created = ort::init()
+        .build()
+        .map_err(|e| format!("Failed to initialize ONNX Runtime: {}", e))?;
+    *guard = Some(created.clone());
+    Ok(created)
+}
 use walkdir::WalkDir;
 
 #[cfg(target_os = "windows")]
@@ -348,11 +366,9 @@ impl AiEngine {
         let env = match &self.ort_env {
             Some(e) => e.clone(),
             None => {
-                let created = ort::init()
-                    .build()
-                    .map_err(|e| format!("Failed to initialize ONNX Runtime: {}", e))?;
-                self.ort_env = Some(created.clone());
-                created
+                let shared = shared_ort_env()?;
+                self.ort_env = Some(shared.clone());
+                shared
             }
         };
 
