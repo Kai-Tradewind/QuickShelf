@@ -81,6 +81,7 @@ cargo test --lib
 ---
 
 ## Documentation
+- [**Developer & Local AI Learning Guide**](docs/LEARNING_GUIDE.md) — Tailored walkthrough for cloud engineers & ML grads learning Rust, Tauri v2, ONNX, AMD NPU, and local agents through QuickShelf
 - [**Architecture & Security Reference**](docs/ARCHITECTURE.md) — Tauri IPC, SQLite WAL schema, bounded agent security, FCPXML v1.10 structure
 - [**Local AI Hardware Guide**](docs/LOCAL_AI_GUIDE.md) — AMD Ryzen AI XDNA NPU setup, RTX 5050 Ollama tuning, CLAP/Whisper ONNX & taste memory
 - [**DaVinci Resolve Workflow Guide**](docs/DAVINCI_RESOLVE_WORKFLOW.md) — C-Log3 LUTs, SD offload, project folder templates, trimmed rough cuts & handles
