@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AgentRoughCutRequest,
+  AgentRoughCutResponse,
   AiStatus,
   AppSettings,
   AudioMatchRequest,
@@ -14,6 +16,7 @@ import type {
   DriveRelinkResult,
   DryRunPlan,
   DuplicateGroup,
+  EditorialMemoryRule,
   LibraryQuery,
   LocalLlmStatus,
   MoveBatchSummary,
@@ -23,6 +26,7 @@ import type {
   RemovableDriveInfo,
   ResolveExportRequest,
   ResolveExportResult,
+  RoughCutFeedbackRequest,
   ToolchainStatus,
 } from "./types";
 
@@ -71,6 +75,19 @@ export const api = {
     invoke<AudioMatchResponse>("match_audio_for_vibe", { req }),
   generateEditBlueprint: (req: BrainstormRequest) =>
     invoke<BrainstormResponse>("generate_edit_blueprint", { req }),
+  runEditorialAgent: (req: AgentRoughCutRequest) =>
+    invoke<AgentRoughCutResponse>("run_editorial_agent", { req }),
+  listEditorialMemory: (projectScope?: string | null) =>
+    invoke<EditorialMemoryRule[]>("list_editorial_memory", {
+      projectScope: projectScope ?? null,
+    }),
+  addEditorialMemory: (scope: string, category: string, ruleText: string) =>
+    invoke<EditorialMemoryRule>("add_editorial_memory", { scope, category, ruleText }),
+  toggleEditorialMemory: (id: string, enabled: boolean) =>
+    invoke<void>("toggle_editorial_memory", { id, enabled }),
+  deleteEditorialMemory: (id: string) => invoke<void>("delete_editorial_memory", { id }),
+  recordRoughCutFeedback: (req: RoughCutFeedbackRequest) =>
+    invoke<EditorialMemoryRule | null>("record_rough_cut_feedback", { req }),
   listRemovableDrives: () => invoke<RemovableDriveInfo[]>("list_removable_drives"),
   runProjectQuickstart: (req: QuickstartRequest) =>
     invoke<QuickstartResult>("run_project_quickstart", { req }),

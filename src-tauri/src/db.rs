@@ -1,6 +1,11 @@
-use crate::models::{AppSettings, ClipMetaPatch, ClipRecord, LibraryQuery, MoveBatchSummary};
+use crate::models::{
+    AppSettings, ClipMetaPatch, ClipRecord, EditorialMemoryRule, LibraryQuery, MoveBatchSummary,
+};
+use chrono::Utc;
 use rusqlite::{params, Connection, Result};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use uuid::Uuid;
 
 pub struct Database {
     conn: Connection,
@@ -84,6 +89,27 @@ impl Database {
                 embedding BLOB NOT NULL,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY (clip_id) REFERENCES clips(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS editorial_memory (
+                id TEXT PRIMARY KEY,
+                scope TEXT NOT NULL DEFAULT 'global',
+                category TEXT NOT NULL DEFAULT 'story',
+                rule_text TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'user',
+                weight REAL NOT NULL DEFAULT 1.0,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS clip_feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                clip_id TEXT NOT NULL,
+                project_name TEXT NOT NULL DEFAULT '',
+                edit_style TEXT NOT NULL DEFAULT '',
+                signal TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
             );
             ",
         )?;
@@ -489,6 +515,146 @@ impl Database {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params![project_name], Self::row_to_clip)?;
         Ok(rows.flatten().collect())
+    }
+
+    // ── Local Editorial Learning Memory & Feedback Persistence ──
+
+    pub fn list_editorial_memory(
+        &self,
+        project_scope: Option<&str>,
+    ) -> Result<Vec<EditorialMemoryRule>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, scope, category, rule_text, source, weight, enabled, created_at
+             FROM editorial_memory
+             ORDER BY enabled DESC, CASE WHEN source = 'user' THEN 0 ELSE 1 END, weight DESC, created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(EditorialMemoryRule {
+                id: row.get(0)?,
+                scope: row.get(1)?,
+                category: row.get(2)?,
+                rule_text: row.get(3)?,
+                source: row.get(4)?,
+                weight: row.get::<_, f64>(5)? as f32,
+                enabled: row.get::<_, i32>(6)? != 0,
+                created_at: row.get(7)?,
+            })
+        })?;
+        let target = project_scope.map(|s| s.trim().to_lowercase());
+        Ok(rows
+            .flatten()
+            .filter(|r| match &target {
+                Some(p) if !p.is_empty() => {
+                    r.scope.eq_ignore_ascii_case("global") || r.scope.to_lowercase() == *p
+                }
+                _ => true,
+            })
+            .collect())
+    }
+
+    pub fn add_editorial_memory(
+        &self,
+        scope: &str,
+        category: &str,
+        rule_text: &str,
+        source: &str,
+        weight: f32,
+    ) -> Result<EditorialMemoryRule> {
+        let clean_scope = if scope.trim().is_empty() {
+            "global".to_string()
+        } else {
+            scope.trim().to_string()
+        };
+        let clean_text = rule_text.trim().to_string();
+        // Avoid duplicate identical rule in same scope (boost weight instead!)
+        if let Ok(existing_id) = self.conn.query_row::<String, _, _>(
+            "SELECT id FROM editorial_memory WHERE LOWER(scope) = LOWER(?1) AND LOWER(rule_text) = LOWER(?2) LIMIT 1",
+            params![clean_scope, clean_text],
+            |r| r.get(0),
+        ) {
+            self.conn.execute(
+                "UPDATE editorial_memory SET weight = MIN(5.0, weight + 0.35), enabled = 1 WHERE id = ?1",
+                params![existing_id],
+            )?;
+            let all = self.list_editorial_memory(None)?;
+            if let Some(found) = all.into_iter().find(|r| r.id == existing_id) {
+                return Ok(found);
+            }
+        }
+
+        let rule = EditorialMemoryRule {
+            id: Uuid::new_v4().to_string(),
+            scope: clean_scope,
+            category: category.trim().to_string(),
+            rule_text: clean_text,
+            source: source.trim().to_string(),
+            weight,
+            enabled: true,
+            created_at: Utc::now().to_rfc3339(),
+        };
+        self.conn.execute(
+            "INSERT INTO editorial_memory (id, scope, category, rule_text, source, weight, enabled, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)",
+            params![
+                rule.id,
+                rule.scope,
+                rule.category,
+                rule.rule_text,
+                rule.source,
+                rule.weight as f64,
+                rule.created_at
+            ],
+        )?;
+        Ok(rule)
+    }
+
+    pub fn toggle_editorial_memory(&self, id: &str, enabled: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE editorial_memory SET enabled = ?2 WHERE id = ?1",
+            params![id, enabled as i32],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_editorial_memory(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM editorial_memory WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn record_clip_feedback(
+        &self,
+        clip_id: &str,
+        project_name: &str,
+        edit_style: &str,
+        signal: &str,
+        note: &str,
+    ) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO clip_feedback (clip_id, project_name, edit_style, signal, note, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![clip_id, project_name, edit_style, signal, note, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_feedback_scores(&self) -> Result<HashMap<String, f32>> {
+        let mut stmt = self.conn.prepare("SELECT clip_id, signal FROM clip_feedback")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut map: HashMap<String, f32> = HashMap::new();
+        for (clip_id, signal) in rows.flatten() {
+            let delta = match signal.as_str() {
+                "approve" => 1.0_f32,
+                "exported" => 0.7_f32,
+                "reject" => -1.2_f32,
+                _ => 0.0,
+            };
+            *map.entry(clip_id).or_default() += delta;
+        }
+        Ok(map)
     }
 
     pub fn relink_drive_prefix(&self, old_prefix: &str, new_prefix: &str) -> Result<usize> {

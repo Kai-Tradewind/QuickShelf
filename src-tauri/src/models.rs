@@ -309,6 +309,17 @@ pub struct ResolveChapterMarker {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ResolveRoughCutItem {
+    pub clip_id: String,
+    pub in_sec: f64,
+    pub out_sec: f64,
+    pub speed_percent: i32,
+    pub beat_title: String,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResolveExportRequest {
     pub clip_ids: Vec<String>,
     pub timeline_name: String,
@@ -322,6 +333,8 @@ pub struct ResolveExportRequest {
     pub export_mode: String, // "timeline" | "selects_bin"
     #[serde(default)]
     pub chapter_markers: Vec<ResolveChapterMarker>,
+    #[serde(default)]
+    pub rough_cut_items: Vec<ResolveRoughCutItem>,
 }
 
 fn default_export_mode() -> String {
@@ -485,4 +498,93 @@ pub struct BrainstormChatResponse {
 pub struct OllamaPullResult {
     pub model: String,
     pub status: String,
+}
+
+// ── Agentic Local Editorial Studio & Persistent Learning Memory ──
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorialMemoryRule {
+    pub id: String,
+    pub scope: String,    // "global" or specific project/client name
+    pub category: String, // "pacing" | "audio" | "visual" | "story" | "feedback"
+    pub rule_text: String,
+    pub source: String, // "user" | "learned"
+    pub weight: f32,
+    pub enabled: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTraceStep {
+    pub step: usize,
+    pub tool: String,
+    pub accelerator: String, // "NPU / CLIP" | "RTX 5050 / VLM" | "CPU / CLAP" | "SQLite / Whisper" | "Editorial Critic"
+    pub input_summary: String,
+    pub output_summary: String,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoughCutClip {
+    pub clip: ClipRecord,
+    pub beat_title: String,
+    pub in_sec: f64,
+    pub out_sec: f64,
+    pub speed_percent: i32,
+    pub why_selected: String,
+    pub transition_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRoughCutRequest {
+    pub clip_ids: Vec<String>,
+    pub project_name: Option<String>,
+    pub edit_style: String,
+    #[serde(default = "default_target_duration")]
+    pub target_duration_sec: i32,
+    pub creative_goal: String,
+    #[serde(default = "default_true")]
+    pub use_local_llm: bool,
+    #[serde(default = "default_agent_steps")]
+    pub max_steps: usize,
+}
+
+fn default_target_duration() -> i32 {
+    45
+}
+fn default_agent_steps() -> usize {
+    6
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRoughCutResponse {
+    pub engine_used: String,
+    pub hardware_plan: Vec<String>,
+    pub summary: String,
+    pub mood_profile: String,
+    pub target_bpm: String,
+    pub estimated_duration_sec: f64,
+    pub critic_notes: Vec<String>,
+    pub learned_rules_applied: Vec<String>,
+    pub trace: Vec<AgentTraceStep>,
+    pub rough_cut: Vec<RoughCutClip>,
+    pub recommended_music: Vec<AudioRecommendation>,
+    pub recommended_sfx: Vec<AudioRecommendation>,
+    pub stock_audio_prompts: Vec<String>,
+    pub chapter_markers: Vec<ResolveChapterMarker>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoughCutFeedbackRequest {
+    pub clip_id: String,
+    pub project_name: Option<String>,
+    pub edit_style: String,
+    pub signal: String, // "approve" | "reject" | "exported"
+    pub note: Option<String>,
 }

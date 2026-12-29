@@ -40,6 +40,7 @@ import type {
   MoveBatchSummary,
   QuickstartResult,
   ResolveChapterMarker,
+  ResolveRoughCutItem,
   ToolchainStatus,
 } from "./types";
 
@@ -74,6 +75,7 @@ export function App() {
     clips: ClipRecord[];
     name: string;
     markers: ResolveChapterMarker[];
+    roughCutItems?: ResolveRoughCutItem[];
   } | null>(null);
   const [overrideLightboxClip, setOverrideLightboxClip] = useState<ClipRecord | null>(null);
 
@@ -408,7 +410,8 @@ export function App() {
   const handleExportBlueprintToResolve = async (
     clipIds: string[],
     timelineName: string,
-    markers: ResolveChapterMarker[]
+    markers: ResolveChapterMarker[],
+    roughCutItems?: ResolveRoughCutItem[]
   ) => {
     try {
       const all = await api.queryLibrary({ onlyOrganized: false });
@@ -417,10 +420,10 @@ export function App() {
         .map((id) => byId.get(id))
         .filter((c): c is ClipRecord => Boolean(c));
       if (ordered.length === 0) {
-        notify("No clips available to export from this blueprint");
+        notify("No clips available to export from this rough cut");
         return;
       }
-      setBlueprintExport({ clips: ordered, name: timelineName, markers });
+      setBlueprintExport({ clips: ordered, name: timelineName, markers, roughCutItems });
     } catch (e) {
       notify(String(e));
     }
@@ -1908,6 +1911,7 @@ export function App() {
             blueprintExport ? blueprintExport.name : primaryClip?.projectOrTopic || "Selects_Timeline"
           }
           chapterMarkers={blueprintExport?.markers}
+          roughCutItems={blueprintExport?.roughCutItems}
           onClose={() => {
             setShowResolveExport(false);
             setBlueprintExport(null);

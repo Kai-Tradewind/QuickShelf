@@ -2,12 +2,18 @@ import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { Check, Clapperboard, FolderOpen, Loader2, X } from "lucide-react";
 import { api } from "../api";
-import type { ClipRecord, ResolveChapterMarker, ResolveExportResult } from "../types";
+import type {
+  ClipRecord,
+  ResolveChapterMarker,
+  ResolveExportResult,
+  ResolveRoughCutItem,
+} from "../types";
 
 interface ResolveExportModalProps {
   clips: ClipRecord[];
   defaultName: string;
   chapterMarkers?: ResolveChapterMarker[];
+  roughCutItems?: ResolveRoughCutItem[];
   onClose: () => void;
   onReveal: (path: string) => void;
 }
@@ -16,12 +22,15 @@ export function ResolveExportModal({
   clips,
   defaultName,
   chapterMarkers = [],
+  roughCutItems = [],
   onClose,
   onReveal,
 }: ResolveExportModalProps) {
   const [timelineName, setTimelineName] = useState(defaultName || "Selects_Timeline");
   const [timelineFps, setTimelineFps] = useState<number>(23.976);
-  const [groupByRole, setGroupByRole] = useState(chapterMarkers.length === 0);
+  const [groupByRole, setGroupByRole] = useState(
+    chapterMarkers.length === 0 && roughCutItems.length === 0
+  );
   const [includeDuds, setIncludeDuds] = useState(false);
   const [selectsMinRating, setSelectsMinRating] = useState<number>(0);
   const [exportMode, setExportMode] = useState<"timeline" | "selects_bin">("timeline");
@@ -61,6 +70,7 @@ export function ResolveExportModal({
         selectsMinRating,
         exportMode,
         chapterMarkers,
+        roughCutItems,
       });
       setResult(res);
     } catch (e) {
@@ -131,8 +141,11 @@ export function ResolveExportModal({
                 Exporting <strong>{videoCount} video</strong> and <strong>{audioCount} audio</strong>{" "}
                 clip{videoCount + audioCount === 1 ? "" : "s"} directly to original-media FCPXML
                 v1.10
+                {roughCutItems.length > 0
+                  ? ` (${roughCutItems.length} trimmed cuts with full handles & speed conforms)`
+                  : ""}
                 {chapterMarkers.length > 0
-                  ? ` with ${chapterMarkers.length} Creative Studio beat markers`
+                  ? ` with ${chapterMarkers.length} beat chapter markers`
                   : ""}
                 .
               </div>

@@ -2,6 +2,7 @@ mod ai;
 mod audio_ai;
 mod brainstorm;
 mod db;
+mod editorial_agent;
 mod media;
 mod models;
 mod organizer;
@@ -14,11 +15,12 @@ use audio_ai::AudioAiEngine;
 use chrono::Utc;
 use db::Database;
 use models::{
-    AiStatus, AppSettings, AudioMatchRequest, AudioMatchResponse, BrainstormChatRequest,
-    BrainstormChatResponse, BrainstormRequest, BrainstormResponse, CleanupEmptyResult,
-    ClipMetaPatch, ClipRecord, DriveRelinkResult, DryRunPlan, DuplicateGroup, LibraryQuery,
-    LocalLlmStatus, MoveBatchSummary, OllamaPullResult, QuickstartRequest, QuickstartResult,
-    RemovableDriveInfo, ResolveExportRequest, ResolveExportResult, ToolchainStatus,
+    AgentRoughCutRequest, AgentRoughCutResponse, AiStatus, AppSettings, AudioMatchRequest,
+    AudioMatchResponse, BrainstormChatRequest, BrainstormChatResponse, BrainstormRequest,
+    BrainstormResponse, CleanupEmptyResult, ClipMetaPatch, ClipRecord, DriveRelinkResult,
+    DryRunPlan, DuplicateGroup, EditorialMemoryRule, LibraryQuery, LocalLlmStatus,
+    MoveBatchSummary, OllamaPullResult, QuickstartRequest, QuickstartResult, RemovableDriveInfo,
+    ResolveExportRequest, ResolveExportResult, RoughCutFeedbackRequest, ToolchainStatus,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -946,6 +948,147 @@ async fn generate_edit_blueprint(
 }
 
 #[tauri::command]
+async fn run_editorial_agent(
+    state: State<'_, AppState>,
+    req: AgentRoughCutRequest,
+) -> Result<AgentRoughCutResponse, String> {
+    let db_arc = Arc::clone(&state.db);
+    let ai_arc = Arc::clone(&state.ai);
+    let audio_ai_arc = Arc::clone(&state.audio_ai);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (
+            context_clips,
+            all_clips,
+            all_audio,
+            vision_embs,
+            audio_embs,
+            memory_rules,
+            feedback_scores,
+            settings,
+        ) = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            let settings = db.get_settings().map_err(|e| e.to_string())?;
+            let all_clips = db.get_all_clips().map_err(|e| e.to_string())?;
+            let all_audio: Vec<ClipRecord> = all_clips
+                .iter()
+                .filter(|c| c.media_type == "audio")
+                .cloned()
+                .collect();
+
+            let context_clips: Vec<ClipRecord> = if !req.clip_ids.is_empty() {
+                req.clip_ids
+                    .iter()
+                    .filter_map(|id| db.get_clip_by_id(id).ok())
+                    .collect()
+            } else if let Some(ref proj) = req.project_name {
+                if !proj.trim().is_empty() {
+                    db.get_clips_by_project(proj).unwrap_or_default()
+                } else {
+                    all_clips.iter().take(80).cloned().collect()
+                }
+            } else {
+                all_clips.iter().take(80).cloned().collect()
+            };
+
+            let v_embs: HashMap<String, Vec<f32>> = db
+                .get_embeddings_by_modality("vision")
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .collect();
+            let a_embs: HashMap<String, Vec<f32>> = db
+                .get_embeddings_by_modality("audio")
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .collect();
+            let memory_rules = db
+                .list_editorial_memory(req.project_name.as_deref())
+                .unwrap_or_default();
+            let feedback_scores = db.get_feedback_scores().unwrap_or_default();
+
+            (
+                context_clips,
+                all_clips,
+                all_audio,
+                v_embs,
+                a_embs,
+                memory_rules,
+                feedback_scores,
+                settings,
+            )
+        };
+
+        let mut ai_eng = ai_arc.lock().map_err(|e| e.to_string())?;
+        let mut audio_eng = audio_ai_arc.lock().map_err(|e| e.to_string())?;
+        Ok(editorial_agent::run_editorial_agent(
+            &context_clips,
+            &all_clips,
+            &all_audio,
+            &vision_embs,
+            &audio_embs,
+            &memory_rules,
+            &feedback_scores,
+            Some(&mut ai_eng),
+            Some(&mut audio_eng),
+            &settings,
+            &req,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn list_editorial_memory(
+    state: State<'_, AppState>,
+    project_scope: Option<String>,
+) -> Result<Vec<EditorialMemoryRule>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.list_editorial_memory(project_scope.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn add_editorial_memory(
+    state: State<'_, AppState>,
+    scope: String,
+    category: String,
+    rule_text: String,
+) -> Result<EditorialMemoryRule, String> {
+    if rule_text.trim().is_empty() {
+        return Err("Enter a style rule or preference first.".to_string());
+    }
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.add_editorial_memory(&scope, &category, &rule_text, "user", 1.5)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn toggle_editorial_memory(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.toggle_editorial_memory(&id, enabled)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_editorial_memory(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.delete_editorial_memory(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn record_rough_cut_feedback(
+    state: State<'_, AppState>,
+    req: RoughCutFeedbackRequest,
+) -> Result<Option<EditorialMemoryRule>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    editorial_agent::record_feedback_and_learn(&db, &req)
+}
+
+#[tauri::command]
 async fn list_removable_drives() -> Result<Vec<RemovableDriveInfo>, String> {
     tauri::async_runtime::spawn_blocking(quickstart::list_removable_drives)
         .await
@@ -1100,6 +1243,12 @@ pub fn run() {
             chat_brainstorm,
             match_audio_for_vibe,
             generate_edit_blueprint,
+            run_editorial_agent,
+            list_editorial_memory,
+            add_editorial_memory,
+            toggle_editorial_memory,
+            delete_editorial_memory,
+            record_rough_cut_feedback,
             list_removable_drives,
             run_project_quickstart,
             export_resolve_fcpxml,

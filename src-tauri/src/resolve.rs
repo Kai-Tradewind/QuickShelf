@@ -1,5 +1,6 @@
-use crate::models::{ClipRecord, ResolveExportRequest, ResolveExportResult};
+use crate::models::{ClipRecord, ResolveExportRequest, ResolveExportResult, ResolveRoughCutItem};
 use crate::organizer::is_dud_or_reject;
+use std::collections::HashMap;
 use std::path::Path;
 
 fn xml_escape(s: &str) -> String {
@@ -87,6 +88,11 @@ pub fn export_fcpxml(
     let mut audio_clips: Vec<&ClipRecord> = Vec::new();
     let mut skipped_count = 0usize;
 
+    let mut rough_by_id: HashMap<&str, &ResolveRoughCutItem> = HashMap::new();
+    for item in &req.rough_cut_items {
+        rough_by_id.insert(item.clip_id.as_str(), item);
+    }
+
     for clip in clips {
         if !req.include_duds && is_dud_or_reject(clip) {
             skipped_count += 1;
@@ -107,7 +113,8 @@ pub fn export_fcpxml(
         return Err("No eligible video or audio clips to export to DaVinci Resolve.".to_string());
     }
 
-    if req.group_by_role {
+    // Only sort by role if we are NOT exporting a curated Agent Rough Cut sequence
+    if req.group_by_role && req.rough_cut_items.is_empty() {
         video_clips.sort_by(|a, b| {
             let rank = |c: &ClipRecord| match c.ai_role.as_str() {
                 "A-Roll" => 0,
@@ -147,25 +154,54 @@ pub fn export_fcpxml(
     let mut current_offset_frames: i64 = 0;
     let mut total_duration_sec = 0.0_f64;
 
-    // 1. Place video clips on primary storyline (spine)
+    // 1. Place video clips on primary storyline (spine) — supporting real trimmed In/Out ranges with full media handles!
     for clip in &video_clips {
         let res_id = format!("r{}", next_res_id);
         next_res_id += 1;
 
-        let dur_sec = if clip.duration_sec > 0.1 {
+        let full_dur_sec = if clip.duration_sec > 0.1 {
             clip.duration_sec
         } else {
             5.0
         };
-        let frames = sec_to_frames(dur_sec, tl_num, tl_den);
-        let dur_rat = format_rational(frames, tl_num, tl_den);
-        let offset_rat = format_rational(current_offset_frames, tl_num, tl_den);
+        let full_frames = sec_to_frames(full_dur_sec, tl_num, tl_den);
+        let full_dur_rat = format_rational(full_frames, tl_num, tl_den);
         let uri = xml_escape(&path_to_resolve_uri(&clip.current_path));
         let name = xml_escape(&clip.original_filename);
 
+        // Always declare FULL source asset duration so DaVinci Resolve retains complete slip/trim handles
         resources_xml.push_str(&format!(
-            "        <asset id=\"{res_id}\" name=\"{name}\" start=\"0/1s\" duration=\"{dur_rat}\" hasVideo=\"1\" format=\"r1\" hasAudio=\"1\" audioSources=\"1\" audioChannels=\"2\" audioRate=\"48000\">\n            <media-rep kind=\"original-media\" src=\"{uri}\"/>\n        </asset>\n"
+            "        <asset id=\"{res_id}\" name=\"{name}\" start=\"0/1s\" duration=\"{full_dur_rat}\" hasVideo=\"1\" format=\"r1\" hasAudio=\"1\" audioSources=\"1\" audioChannels=\"2\" audioRate=\"48000\">\n            <media-rep kind=\"original-media\" src=\"{uri}\"/>\n        </asset>\n"
         ));
+
+        let rough_item = rough_by_id.get(clip.id.as_str()).copied();
+        let (start_frames, cut_frames, cut_sec, speed_pct, extra_note) = if let Some(ri) = rough_item
+        {
+            let in_s = ri.in_sec.clamp(0.0, (full_dur_sec - 0.5).max(0.0));
+            let out_s = ri.out_sec.clamp((in_s + 0.5).min(full_dur_sec), full_dur_sec);
+            let src_len = (out_s - in_s).max(0.5);
+            let speed = ri.speed_percent.clamp(25, 200);
+            let tl_len = src_len / ((speed as f64) / 100.0);
+            let s_fr = ((in_s * (tl_den as f64) / (tl_num as f64)).round() as i64).max(0);
+            let c_fr = sec_to_frames(tl_len, tl_num, tl_den);
+            let mut note_parts = Vec::new();
+            if !ri.beat_title.trim().is_empty() {
+                note_parts.push(ri.beat_title.trim().to_string());
+            }
+            if speed != 100 {
+                note_parts.push(format!("{}% Speed Conform", speed));
+            }
+            if !ri.note.trim().is_empty() {
+                note_parts.push(ri.note.trim().to_string());
+            }
+            (s_fr, c_fr, tl_len, speed, note_parts.join(" · "))
+        } else {
+            (0, full_frames, full_dur_sec, 100, String::new())
+        };
+
+        let start_rat = format_rational(start_frames, tl_num, tl_den);
+        let dur_rat = format_rational(cut_frames, tl_num, tl_den);
+        let offset_rat = format_rational(current_offset_frames, tl_num, tl_den);
 
         let mut tags: Vec<String> = Vec::new();
         if !clip.ai_role.is_empty() {
@@ -186,22 +222,42 @@ pub fn export_fcpxml(
         }
 
         spine_xml.push_str(&format!(
-            "                        <asset-clip ref=\"{res_id}\" offset=\"{offset_rat}\" name=\"{name}\" start=\"0/1s\" duration=\"{dur_rat}\" format=\"r1\">\n"
+            "                        <asset-clip ref=\"{res_id}\" offset=\"{offset_rat}\" name=\"{name}\" start=\"{start_rat}\" duration=\"{dur_rat}\" format=\"r1\">\n"
         ));
-        if !tags.is_empty() {
-            let kw = xml_escape(&tags.join(", "));
+        if speed_pct != 100 {
+            let src_in_rat = start_rat.clone();
+            let src_end_frames = start_frames
+                + sec_to_frames(
+                    cut_sec * ((speed_pct as f64) / 100.0),
+                    tl_num,
+                    tl_den,
+                );
+            let src_end_rat = format_rational(src_end_frames, tl_num, tl_den);
             spine_xml.push_str(&format!(
-                "                            <keyword start=\"0/1s\" duration=\"{dur_rat}\" value=\"{kw}\"/>\n"
+                "                            <timeMap>\n                                <timept time=\"0/1s\" value=\"{src_in_rat}\" interp=\"linear\"/>\n                                <timept time=\"{dur_rat}\" value=\"{src_end_rat}\" interp=\"linear\"/>\n                            </timeMap>\n"
+            ));
+        }
+        if !tags.is_empty() || !extra_note.is_empty() {
+            let kw_combined = if extra_note.is_empty() {
+                tags.join(", ")
+            } else if tags.is_empty() {
+                extra_note.clone()
+            } else {
+                format!("{} | {}", extra_note, tags.join(", "))
+            };
+            let kw = xml_escape(&kw_combined);
+            spine_xml.push_str(&format!(
+                "                            <keyword start=\"{start_rat}\" duration=\"{dur_rat}\" value=\"{kw}\"/>\n"
             ));
             spine_xml.push_str(&format!(
-                "                            <marker start=\"0/1s\" duration=\"{}/{}s\" value=\"{kw}\"/>\n",
+                "                            <marker start=\"{start_rat}\" duration=\"{}/{}s\" value=\"{kw}\"/>\n",
                 tl_num, tl_den
             ));
         }
         spine_xml.push_str("                        </asset-clip>\n");
 
-        current_offset_frames += frames;
-        total_duration_sec += dur_sec;
+        current_offset_frames += cut_frames;
+        total_duration_sec += cut_sec;
     }
 
     // 2. Place audio clips (if video exists, attach cleanly in sequence after a gap or on lane -1; if audio-only, place directly on spine)
@@ -418,6 +474,7 @@ mod tests {
                 offset_sec: 0.0,
                 note: "Fast opening visual".to_string(),
             }],
+            rough_cut_items: Vec::new(),
         };
 
         let res = export_fcpxml(&clips, &req).unwrap();
@@ -435,6 +492,41 @@ mod tests {
         assert!(xml.contains("lane=\"-2\""));
         assert!(xml.contains("<chapter-marker"));
         assert!(xml.contains("Hero Selects"));
+
+        let _ = std::fs::remove_file(&out_file);
+    }
+
+    #[test]
+    fn exports_trimmed_rough_cut_with_full_handles_and_timemap() {
+        let out_file = std::env::temp_dir().join(format!("resolve_rough_{}.fcpxml", Uuid::new_v4()));
+        let v1 = mock_clip("C0100.MP4", "video", "B-Roll", 12.0);
+        let req = ResolveExportRequest {
+            clip_ids: vec![v1.id.clone()],
+            timeline_name: "Agent Rough Cut".to_string(),
+            output_path: out_file.to_string_lossy().to_string(),
+            timeline_fps: 23.976,
+            include_duds: false,
+            group_by_role: true,
+            selects_min_rating: 0,
+            export_mode: "timeline".to_string(),
+            chapter_markers: Vec::new(),
+            rough_cut_items: vec![ResolveRoughCutItem {
+                clip_id: v1.id.clone(),
+                in_sec: 2.0,
+                out_sec: 4.0,
+                speed_percent: 40,
+                beat_title: "01 · Hook".to_string(),
+                note: "Riser + cut".to_string(),
+            }],
+        };
+
+        let res = export_fcpxml(&[v1], &req).unwrap();
+        // 2s source at 40% speed = 5.0s timeline duration
+        assert!((res.total_duration_sec - 5.0).abs() < 0.2);
+        let xml = std::fs::read_to_string(&out_file).unwrap();
+        assert!(xml.contains("<timeMap>"));
+        assert!(xml.contains("40% Speed Conform"));
+        assert!(!xml.contains("start=\"0/1s\" duration=\"120120/24000s\" format=\"r1\"")); // trimmed, not full 0-start
 
         let _ = std::fs::remove_file(&out_file);
     }

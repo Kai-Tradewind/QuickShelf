@@ -192,6 +192,15 @@ export interface ResolveChapterMarker {
   note: string;
 }
 
+export interface ResolveRoughCutItem {
+  clipId: string;
+  inSec: number;
+  outSec: number;
+  speedPercent: number;
+  beatTitle: string;
+  note: string;
+}
+
 export interface ResolveExportRequest {
   clipIds: string[];
   timelineName: string;
@@ -202,6 +211,7 @@ export interface ResolveExportRequest {
   selectsMinRating?: number;
   exportMode?: "timeline" | "selects_bin";
   chapterMarkers?: ResolveChapterMarker[];
+  roughCutItems?: ResolveRoughCutItem[];
 }
 
 export interface ResolveExportResult {
@@ -321,4 +331,69 @@ export interface BrainstormChatResponse {
 export interface OllamaPullResult {
   model: string;
   status: string;
+}
+
+export interface EditorialMemoryRule {
+  id: string;
+  scope: string;
+  category: string;
+  ruleText: string;
+  source: string;
+  weight: number;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface AgentTraceStep {
+  step: number;
+  tool: string;
+  accelerator: string;
+  inputSummary: string;
+  outputSummary: string;
+  durationMs: number;
+}
+
+export interface RoughCutClip {
+  clip: ClipRecord;
+  beatTitle: string;
+  inSec: number;
+  outSec: number;
+  speedPercent: number;
+  whySelected: string;
+  transitionNote: string;
+}
+
+export interface AgentRoughCutRequest {
+  clipIds: string[];
+  projectName?: string | null;
+  editStyle: "reel" | "corporate_recap" | "documentary" | "cinematic_montage" | "youtube_vlog";
+  targetDurationSec: number;
+  creativeGoal: string;
+  useLocalLlm: boolean;
+  maxSteps?: number;
+}
+
+export interface AgentRoughCutResponse {
+  engineUsed: string;
+  hardwarePlan: string[];
+  summary: string;
+  moodProfile: string;
+  targetBpm: string;
+  estimatedDurationSec: number;
+  criticNotes: string[];
+  learnedRulesApplied: string[];
+  trace: AgentTraceStep[];
+  roughCut: RoughCutClip[];
+  recommendedMusic: AudioRecommendation[];
+  recommendedSfx: AudioRecommendation[];
+  stockAudioPrompts: string[];
+  chapterMarkers: ResolveChapterMarker[];
+}
+
+export interface RoughCutFeedbackRequest {
+  clipId: string;
+  projectName?: string | null;
+  editStyle: string;
+  signal: "approve" | "reject" | "exported";
+  note?: string | null;
 }

@@ -10,14 +10,16 @@ A lightweight, minimal **Rust + Tauri v2** desktop application for organizing, p
   * **Reusable Assets Bank:** `Assets/Audio/<SFX|Music>/`, `Assets/LUTs/`, `Assets/Graphics/`, `Assets/B-Roll_Bank/`.
   * **Safety & Maintenance Tools:** Full **Move History & Multi-Step Undo**, **Clean Empty Folders**, **Duplicate & Near-Duplicate Take Finder**, and **Offline Drive Badge + One-Click Drive Letter Relinker**.
 * **SD Card Offload & Project Quickstart:** Auto-detects camera cards (`DCIM/`), scaffolds your custom folder skeleton, optionally seeds a starter DaVinci Resolve `.drp` template, and safely **copies + byte-verifies** media without deleting from the SD card.
-* **100% Local Multi-Modal AI:**
-  * **Video (CLIP):** Runs locally via **AMD Ryzen AI NPU (VitisAI · RN50 INT8)** or **DirectML GPU (RTX / Radeon)**, fused with tripod-stability, voice-band audio, FPS, and sharpness/luma checks for accurate `A-Roll` / `B-Roll` / `Dud` classification.
-  * **Audio (CLAP + BPM + Waveforms):** Pure-Rust quantized CLAP ONNX + `rustfft` log-mel spectrogram for auto-tagging SFX & music, natural-language sound search, waveform visualization, and tempo (BPM) filtering.
-  * **Speech & Brief Indexing (Whisper + Docs):** Pure-Rust **Whisper Tiny.en** ONNX speech transcription for searchable dialogue + automatic text indexing of `.txt`, `.md`, `.docx`, and `.pdf` client briefs.
-* **Local AI Creative Studio (Audio Matcher & Edit Brainstormer):**
-  * **Cross-Modal Audio & Vibe Matcher:** Reads your footage's visual mood, slow-mo mix, and vibe prompt to surface matching local Music beds and transition SFX via CLAP + BPM + stock-audio search prompts.
-  * **Edit Blueprint Generator:** Builds a grounded, beat-by-beat sequence plan using CLIP visual diversity, A-Roll speech quotes, client briefs, hook angles, and DaVinci Resolve pacing tips—with optional **Local LLM** enrichment (Ollama / LM Studio) and **1-Click Send Blueprint to DaVinci Resolve** with chapter markers.
-* **DaVinci Resolve Export (FCPXML v1.10):** Exports any selection, rated Selects (`3★–5★`), Selects Bin, or Creative Studio Blueprint directly to an `.fcpxml` timeline linked to original media with A-Roll/B-Roll ordering, audio lanes, tag markers, and beat chapter markers.
+* **100% Local Multi-Modal AI & Heterogeneous Compute (NPU + GPU + CPU):**
+  * **Video (CLIP on AMD Ryzen AI NPU / DirectML GPU):** Runs locally via **AMD Ryzen AI NPU (VitisAI · RN50 INT8)** (`0 GB VRAM`) or **DirectML GPU**, fused with tripod-stability, voice-band audio, FPS, and sharpness/luma checks for accurate `A-Roll` / `B-Roll` / `Dud` classification.
+  * **Audio (CLAP + BPM + Waveforms on CPU ONNX):** Pure-Rust quantized CLAP ONNX + `rustfft` log-mel spectrogram for auto-tagging SFX & music, natural-language sound search, waveform visualization, and tempo (BPM) filtering.
+  * **Speech & Brief Indexing (Whisper + Docs on CPU ONNX):** Pure-Rust **Whisper Tiny.en** ONNX speech transcription for searchable dialogue + automatic text indexing of `.txt`, `.md`, `.docx`, and `.pdf` client briefs.
+  * **Local Reasoning & Filmstrip Sight (Ollama CUDA GPU):** Connects to a strictly-local Ollama / OpenAI-compatible runtime (e.g. `gemma3:4b` on RTX 5050 GPU) with zero VRAM contention against the NPU.
+* **Agentic Editorial Creative Studio (Bounded Local Agent + Persistent Memory):**
+  * **Rough Cut Agent (Strictly Scoped):** Runs a bounded multi-step ReAct editorial loop restricted strictly to 5 QuickShelf library tools (`search_clips_visual`, `search_dialogue_and_briefs`, `inspect_clip_visual`, `search_audio_vibe`, `finalize_rough_cut`) plus an automated **Editorial Critic** that grounds real clip IDs, prunes near-duplicate CLIP takes, computes smart In/Out trims, and reports a transparent step-by-step trace.
+  * **Persistent Local Learning (`Memory` Tab):** Automatically computes an implicit **Visual Taste Centroid** from your `4–5★` / approved clips vs. `Dud` / rejected clips, learns explicit rules from 👍/👎 rough-cut feedback (e.g. 60p slow-mo and BPM preferences), and lets you add, toggle, or delete global and per-project editorial rules stored in local SQLite.
+  * **Blueprint, Director Chat & Audio Matcher:** Interactive multi-turn local LLM brainstorming, multimodal Rec.709 filmstrip sight, and cross-modal CLAP music/SFX matching.
+* **DaVinci Resolve Export (FCPXML v1.10 with Trimmed Rough Cuts & Full Handles):** Exports any selection, rated Selects (`3★–5★`), Selects Bin, Creative Studio Blueprint, or **Trimmed Agentic Rough Cut** directly to an `.fcpxml` timeline with exact `<asset-clip>` In/Out trims, `<timeMap>` slow-mo conforms (60p→24p at 40%), full original media durations preserved in `<resources>` for complete slip/trim handles, audio lanes, tag markers, and beat chapter markers.
 
 ## Development & Release Build
 Prerequisites: **Rust**, **Node.js**, and **FFmpeg** (`winget install Gyan.FFmpeg`).
