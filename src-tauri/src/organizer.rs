@@ -594,7 +594,7 @@ pub fn cleanup_empty_folders(root_path: &Path) -> Result<CleanupEmptyResult, Str
         .collect();
 
     // Sort deepest paths first to guarantee empty parents get cleaned after empty children
-    dirs.sort_by(|a, b| b.components().count().cmp(&a.components().count()));
+    dirs.sort_by_key(|a| std::cmp::Reverse(a.components().count()));
 
     let mut removed_paths = Vec::new();
     for dir in dirs {
@@ -662,11 +662,10 @@ pub fn find_duplicate_clips(
         let mut cluster = vec![ci.clone()];
         let mut min_sim = 1.0_f32;
 
-        for j in (i + 1)..embedded_videos.len() {
+        for (j, &(cj, ej)) in embedded_videos.iter().enumerate().skip(i + 1) {
             if used_visual.contains(&j) {
                 continue;
             }
-            let (cj, ej) = embedded_videos[j];
             if ei.len() != ej.len() {
                 continue;
             }
@@ -753,8 +752,10 @@ mod tests {
 
     #[test]
     fn single_day_project_creates_one_master_folder_without_date_split() {
-        let mut settings = AppSettings::default();
-        settings.destination_root = "F:\\Footage".to_string();
+        let settings = AppSettings {
+            destination_root: "F:\\Footage".to_string(),
+            ..Default::default()
+        };
 
         // Video from 2026-12-10, music from 2025-03-01, LUT from 2024-01-15 -> ALL stay in ONE master folder!
         let vid = sample_asset("C0042.MP4", "video", "client", "Phitopolis Year End", "A-Roll", 23.98, "2026-12-10");
@@ -786,8 +787,10 @@ mod tests {
 
     #[test]
     fn multiday_footage_splits_only_video_by_date_inside_master_project() {
-        let mut settings = AppSettings::default();
-        settings.destination_root = "F:\\Footage".to_string();
+        let settings = AppSettings {
+            destination_root: "F:\\Footage".to_string(),
+            ..Default::default()
+        };
 
         let day1 = sample_asset("C0001.MP4", "video", "client", "Phitopolis Year End", "A-Roll", 23.98, "2026-08-14");
         let day2 = sample_asset("C0002.MP4", "video", "client", "Phitopolis Year End", "B-Roll", 59.94, "2026-11-22");
@@ -866,8 +869,10 @@ mod tests {
         db.upsert_scanned_clip(&c_dud).unwrap();
         db.upsert_scanned_clip(&c_sfx).unwrap();
 
-        let mut settings = AppSettings::default();
-        settings.destination_root = dst_dir.to_string_lossy().to_string();
+        let settings = AppSettings {
+            destination_root: dst_dir.to_string_lossy().to_string(),
+            ..Default::default()
+        };
 
         let plan = compute_dry_run(&[c_aroll, c_dud, c_sfx], &settings).unwrap();
         assert_eq!(plan.movable_count, 3);

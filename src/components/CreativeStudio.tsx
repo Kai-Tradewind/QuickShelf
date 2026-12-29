@@ -706,7 +706,9 @@ export function CreativeStudio({
                       </div>
                       <div className="truncate font-mono text-[10px] text-ash">
                         {llmStatus?.available
-                          ? `Ollama · ${llmStatus.activeModel} (Tool Use + Vision)`
+                          ? (llmStatus.vramUsedMb ?? 0) > 0
+                            ? `${llmStatus.activeModel} · ${(llmStatus.vramUsedMb! / 1024).toFixed(1)} GB VRAM · ${llmStatus.contextLength ? `${Math.round(llmStatus.contextLength / 1024)}K ctx` : "Warm"}`
+                            : `Ollama · ${llmStatus.activeModel} (Tool Use + Vision)`
                           : "Offline fallback active · Start Ollama in Settings"}
                       </div>
                     </div>

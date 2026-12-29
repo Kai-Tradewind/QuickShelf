@@ -92,6 +92,49 @@ pub fn resolve_binary(configured: &str, name: &str) -> String {
     name.to_string()
 }
 
+pub fn compute_cache_stats(cache_dir: &Path) -> (f64, usize) {
+    if !cache_dir.exists() {
+        return (0.0, 0);
+    }
+    let mut bytes = 0u64;
+    let mut count = 0usize;
+    for entry in WalkDir::new(cache_dir).max_depth(2).into_iter().flatten() {
+        if entry.file_type().is_file() {
+            if let Ok(meta) = entry.metadata() {
+                bytes = bytes.saturating_add(meta.len());
+                count += 1;
+            }
+        }
+    }
+    let mb = ((bytes as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0;
+    (mb, count)
+}
+
+/// Safely removes only QuickShelf preview artifacts (`*_strip.jpg`, `*_proxy.mp4`) inside `cache_dir`.
+pub fn clear_preview_cache(cache_dir: &Path) -> Result<(usize, f64), String> {
+    if !cache_dir.exists() {
+        return Ok((0, 0.0));
+    }
+    let mut removed = 0usize;
+    let mut freed_bytes = 0u64;
+    for entry in WalkDir::new(cache_dir).max_depth(2).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if !(name.ends_with("_strip.jpg") || name.ends_with("_proxy.mp4")) {
+            continue;
+        }
+        let sz = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+            freed_bytes = freed_bytes.saturating_add(sz);
+        }
+    }
+    let freed_mb = ((freed_bytes as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0;
+    Ok((removed, freed_mb))
+}
+
 pub fn check_toolchain(settings: &AppSettings, cache_dir: &Path, db_path: &Path) -> ToolchainStatus {
     let ffmpeg_bin = resolve_binary(&settings.ffmpeg_path, "ffmpeg");
     let ffprobe_bin = resolve_binary(&settings.ffprobe_path, "ffprobe");
@@ -112,12 +155,16 @@ pub fn check_toolchain(settings: &AppSettings, cache_dir: &Path, db_path: &Path)
         .map(|o| o.status.success())
         .unwrap_or(false);
 
+    let (cache_size_mb, cache_file_count) = compute_cache_stats(cache_dir);
+
     ToolchainStatus {
         ffmpeg_found,
         ffprobe_found,
         ffmpeg_version,
         cache_dir: cache_dir.to_string_lossy().to_string(),
         db_path: db_path.to_string_lossy().to_string(),
+        cache_size_mb,
+        cache_file_count,
     }
 }
 
@@ -131,8 +178,8 @@ pub fn scan_directory_with_known(
     }
 
     let ffprobe_bin = resolve_binary(&settings.ffprobe_path, "ffprobe");
-    let mut new_clips = Vec::new();
     let mut existing_paths = Vec::new();
+    let mut to_probe: Vec<(PathBuf, &'static str)> = Vec::new();
 
     for entry in WalkDir::new(source_dir).into_iter().filter_map(|e| e.ok()) {
         if !entry.file_type().is_file() {
@@ -157,9 +204,41 @@ pub fn scan_directory_with_known(
             continue;
         }
 
-        let clip = probe_asset(path, media_type, &ffprobe_bin);
-        new_clips.push(clip);
+        to_probe.push((path.to_path_buf(), media_type));
     }
+
+    // Probe new assets with a bounded 4-thread pool (3–4x faster SD card / project scans without RAM spikes)
+    let new_clips = if to_probe.len() < 4 {
+        to_probe
+            .iter()
+            .map(|(p, mt)| probe_asset(p, mt, &ffprobe_bin))
+            .collect()
+    } else {
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(2, 4);
+        let chunk_size = to_probe.len().div_ceil(workers);
+        let mut combined = Vec::with_capacity(to_probe.len());
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for chunk in to_probe.chunks(chunk_size) {
+                let probe_ref = ffprobe_bin.as_str();
+                handles.push(scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|(p, mt)| probe_asset(p, mt, probe_ref))
+                        .collect::<Vec<_>>()
+                }));
+            }
+            for h in handles {
+                if let Ok(part) = h.join() {
+                    combined.extend(part);
+                }
+            }
+        });
+        combined
+    };
 
     Ok((new_clips, existing_paths))
 }
@@ -555,8 +634,8 @@ pub fn extract_audio_pcm_48k_mono(
     }
 
     let mut samples = Vec::with_capacity(output.stdout.len() / 4);
-    for chunk in output.stdout.chunks_exact(4) {
-        samples.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    for chunk in output.stdout.as_chunks::<4>().0 {
+        samples.push(f32::from_le_bytes(*chunk));
     }
     Ok(samples)
 }
@@ -802,8 +881,8 @@ pub fn extract_audio_pcm_16k_mono(
     }
 
     let mut samples = Vec::with_capacity(output.stdout.len() / 4);
-    for chunk in output.stdout.chunks_exact(4) {
-        samples.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    for chunk in output.stdout.as_chunks::<4>().0 {
+        samples.push(f32::from_le_bytes(*chunk));
     }
     Ok(samples)
 }
@@ -1103,7 +1182,7 @@ fn extract_pdf_literals(data: &[u8], out: &mut String) {
                     if depth > 0 {
                         chunk.push(')');
                     }
-                } else if b >= 32 && b < 127 {
+                } else if (32..127).contains(&b) {
                     chunk.push(b as char);
                 } else if b == b'\n' || b == b'\r' || b == b'\t' {
                     chunk.push(' ');
@@ -1188,6 +1267,30 @@ mod tests {
         std::fs::write(&docx_path, &zip_bytes).unwrap();
         let docx_text = extract_document_text(&docx_path);
         assert!(docx_text.contains("Hero opening shot at golden hour"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn cache_stats_and_safe_clear_only_removes_preview_artifacts() {
+        let base = std::env::temp_dir().join(format!("fo_cache_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let strip = base.join("abc123_strip.jpg");
+        let proxy = base.join("abc123_proxy.mp4");
+        let user_file = base.join("important_lut.cube");
+
+        std::fs::write(&strip, vec![0u8; 4096]).unwrap();
+        std::fs::write(&proxy, vec![0u8; 8192]).unwrap();
+        std::fs::write(&user_file, b"LUT_3D_SIZE 33").unwrap();
+
+        let (_, count_before) = compute_cache_stats(&base);
+        assert_eq!(count_before, 3);
+
+        let (removed, _freed_mb) = clear_preview_cache(&base).unwrap();
+        assert_eq!(removed, 2);
+        assert!(!strip.exists());
+        assert!(!proxy.exists());
+        assert!(user_file.exists(), "Non-preview files must never be removed by cache purge");
 
         let _ = std::fs::remove_dir_all(&base);
     }

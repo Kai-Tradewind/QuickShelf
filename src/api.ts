@@ -10,6 +10,7 @@ import type {
   BrainstormChatResponse,
   BrainstormRequest,
   BrainstormResponse,
+  CacheClearResult,
   CleanupEmptyResult,
   ClipMetaPatch,
   ClipRecord,
@@ -32,6 +33,7 @@ import type {
 
 export const api = {
   getToolchainStatus: () => invoke<ToolchainStatus>("get_toolchain_status"),
+  clearPreviewCache: () => invoke<CacheClearResult>("clear_preview_cache"),
   getSettings: () => invoke<AppSettings>("get_settings"),
   saveSettings: (settings: AppSettings) => invoke<boolean>("save_settings", { settings }),
   scanFolder: (folderPath: string) => invoke<ClipRecord[]>("scan_folder", { folderPath }),

@@ -1,43 +1,87 @@
 # QuickShelf
 
-A lightweight, minimal **Rust + Tauri v2** desktop application for organizing, previewing, searching, and brainstorming edits for **Canon 10-bit H.265 (C-Log3)** footage and full video project assets (music, SFX, LUTs, graphics, docs) for **DaVinci Resolve**—powered by **100% local AI** (AMD Ryzen AI XDNA NPU / NVIDIA DirectML GPU / ONNX CPU).
+**A lightweight, 100% local AI desktop workspace for organizing, searching, and assembling rough cuts for DaVinci Resolve—built for Canon 10-bit H.265 (C-Log3) filmmakers.**
 
-## Key Features
-* **C-Log3 → Rec.709 Previews & Playable Lightbox:** Fast single-decoder hover-scrub filmstrips and on-demand 720p Rec.709 H.264 playback proxies using NVIDIA NVDEC (originals untouched; optional custom `.cube` LUT), plus clickable **48-bar audio waveforms** and **BPM detection**.
-* **Safe Project-First Folder Organization + Custom Templates + Multi-Step Undo:** Creates one unified master folder per project/client, separates assets by type, and only classifies video footage by shoot date (`YYYY-MM-DD`) when a project or SD card spans multiple days—while always preserving original filenames for DaVinci Resolve relinking:
-  * **Client Projects:** `Clients/<ProjectName>/` → `00_Docs/`, `01_RAW/[YYYY-MM-DD/]<A-Roll|B-Roll|Unclassified>/<24fps|30fps|60fps_SlowMo>/`, `02_Audio/<Dialogue_VO|Music|SFX>/`, `03_Graphics_LUTs/`, `04_Project/`, `05_Exports/`, `99_Duds_Review/` (all folder names customizable in Settings + optional extra folders).
-  * **Social Media:** `Social/<Reels|YouTube|B-Roll_Bank>/<Topic>/` → `01_Footage/[YYYY-MM-DD/]<Role>/`, `02_Audio/<Dialogue_VO|Music|SFX>/`, `03_Graphics_LUTs/`, `04_Project_Docs/`, `05_Exports/`, `99_Duds_Review/`.
-  * **Reusable Assets Bank:** `Assets/Audio/<SFX|Music>/`, `Assets/LUTs/`, `Assets/Graphics/`, `Assets/B-Roll_Bank/`.
-  * **Safety & Maintenance Tools:** Full **Move History & Multi-Step Undo**, **Clean Empty Folders**, **Duplicate & Near-Duplicate Take Finder**, and **Offline Drive Badge + One-Click Drive Letter Relinker**.
-* **SD Card Offload & Project Quickstart:** Auto-detects camera cards (`DCIM/`), scaffolds your custom folder skeleton, optionally seeds a starter DaVinci Resolve `.drp` template, and safely **copies + byte-verifies** media without deleting from the SD card.
-* **100% Local Multi-Modal AI & Heterogeneous Compute (NPU + GPU + CPU):**
-  * **Video (CLIP on AMD Ryzen AI NPU / DirectML GPU):** Runs locally via **AMD Ryzen AI NPU (VitisAI · RN50 INT8)** (`0 GB VRAM`) or **DirectML GPU**, fused with tripod-stability, voice-band audio, FPS, and sharpness/luma checks for accurate `A-Roll` / `B-Roll` / `Dud` classification.
-  * **Audio (CLAP + BPM + Waveforms on CPU ONNX):** Pure-Rust quantized CLAP ONNX + `rustfft` log-mel spectrogram for auto-tagging SFX & music, natural-language sound search, waveform visualization, and tempo (BPM) filtering.
-  * **Speech & Brief Indexing (Whisper + Docs on CPU ONNX):** Pure-Rust **Whisper Tiny.en** ONNX speech transcription for searchable dialogue + automatic text indexing of `.txt`, `.md`, `.docx`, and `.pdf` client briefs.
-  * **Local Reasoning & Filmstrip Sight (Ollama CUDA GPU):** Connects to a strictly-local Ollama / OpenAI-compatible runtime (e.g. `gemma3:4b` on RTX 5050 GPU) with zero VRAM contention against the NPU.
-* **Agentic Editorial Creative Studio (Bounded Local Agent + Persistent Memory):**
-  * **Rough Cut Agent (Strictly Scoped):** Runs a bounded multi-step ReAct editorial loop restricted strictly to 5 QuickShelf library tools (`search_clips_visual`, `search_dialogue_and_briefs`, `inspect_clip_visual`, `search_audio_vibe`, `finalize_rough_cut`) plus an automated **Editorial Critic** that grounds real clip IDs, prunes near-duplicate CLIP takes, computes smart In/Out trims, and reports a transparent step-by-step trace.
-  * **Persistent Local Learning (`Memory` Tab):** Automatically computes an implicit **Visual Taste Centroid** from your `4–5★` / approved clips vs. `Dud` / rejected clips, learns explicit rules from 👍/👎 rough-cut feedback (e.g. 60p slow-mo and BPM preferences), and lets you add, toggle, or delete global and per-project editorial rules stored in local SQLite.
-  * **Blueprint, Director Chat & Audio Matcher:** Interactive multi-turn local LLM brainstorming, multimodal Rec.709 filmstrip sight, and cross-modal CLAP music/SFX matching.
-* **DaVinci Resolve Export (FCPXML v1.10 with Trimmed Rough Cuts & Full Handles):** Exports any selection, rated Selects (`3★–5★`), Selects Bin, Creative Studio Blueprint, or **Trimmed Agentic Rough Cut** directly to an `.fcpxml` timeline with exact `<asset-clip>` In/Out trims, `<timeMap>` slow-mo conforms (60p→24p at 40%), full original media durations preserved in `<resources>` for complete slip/trim handles, audio lanes, tag markers, and beat chapter markers.
+Built with **Rust + Tauri v2 + React 19 + TypeScript + SQLite**, QuickShelf combines safe project-first folder management with heterogeneous local AI (**AMD Ryzen AI XDNA NPU**, **NVIDIA RTX CUDA / DirectML GPU**, and **quantized CPU ONNX**) so your raw footage, client briefs, and creative ideas never leave your machine.
 
-## Development & Release Build
-Prerequisites: **Rust**, **Node.js**, and **FFmpeg** (`winget install Gyan.FFmpeg`).
+---
 
+## Core Capabilities
+
+### 1. Safe Project-First Organization & SD Card Offload
+- **Original Filenames Preserved:** Camera filenames (`C0042.MP4`, `MVI_8778.MP4`) are never altered, keeping DaVinci Resolve media relinking rock-solid.
+- **Unified Master Project Folders:** Creates one folder per client or social topic (`Clients/<ProjectName>/` or `Social/<Format>/<Topic>/`), groups assets cleanly by type (`00_Docs`, `01_RAW`, `02_Audio`, `03_Graphics_LUTs`, `04_Project`, `05_Exports`, `99_Duds_Review`), and only splits video into `YYYY-MM-DD` subfolders when a shoot spans multiple days.
+- **SD Card Quickstart:** Detects camera cards (`DCIM/`), scaffolds your custom folder template (plus optional starter `.drp` project), and **copies + byte-verifies** without deleting from the SD card.
+- **Reversible Safety Tools:** Dry-run preview before every move, full **Move History & Multi-Step Undo**, **Clean Empty Folders**, **Exact & Visual Near-Duplicate Finder**, and **External Drive Letter Relinker**.
+
+### 2. C-Log3 Previews, Playable Lightbox & Audio Analysis
+- **Rec.709 Hover Filmstrips & 720p Proxies:** Hardware-accelerated NVDEC decoding with built-in C-Log3 → Rec.709 grading or your custom `.cube` 3D LUT—originals remain untouched.
+- **48-Bar Audio Waveforms & BPM Detection:** Instant visual waveform scrubbing and tempo tagging (`Slow / Mid / Upbeat`) for music and SFX.
+- **Memory-Safe Ingestion:** 4-thread parallel `ffprobe` scanning, transactional SQLite batching, viewport-only sequential filmstrip generation, and one-click preview cache cleanup in Settings.
+
+### 3. Heterogeneous Local AI (Zero Cloud Dependencies)
+QuickShelf routes each AI workload to the best processor on your laptop to avoid 8 GB GPU VRAM contention:
+
+| AI Workload | Model / Runtime | Default Accelerator | VRAM Footprint |
+| :--- | :--- | :--- | :--- |
+| **Visual Tagging & CLIP Search** | CLIP RN50 INT8 / ViT-B-32 | **AMD Ryzen AI XDNA NPU** (VitisAI) or **DirectML GPU** (batched 3-frame) | `0 GB` on NPU |
+| **Editorial Agent & Filmstrip Sight** | Local Ollama (`gemma3:4b`, `qwen2.5:7b`) | **NVIDIA RTX GPU** (CUDA · `num_ctx: 8192`, `keep_alive: 10m`) | `~2.9–3.3 GB` |
+| **4K 10-bit H.265 Decoding** | FFmpeg NVDEC | **NVIDIA NVDEC Hardware Engine** | Negligible |
+| **Audio Tagging & Sound Search** | CLAP HTSAT INT8 (sparse mel + query cache) | **CPU ONNX** (Level-3 graph opt) | `0 GB` |
+| **Speech-to-Text (A-Roll / VO)** | Whisper Tiny.en INT8 (zero-clone decode) | **CPU ONNX** (Level-3 graph opt) | `0 GB` |
+| **Client Brief Indexing** | Native Rust `.txt`, `.md`, `.docx`, `.pdf` | **CPU / SQLite WAL** | `0 GB` |
+
+### 4. Agentic Creative Studio & Persistent Local Learning
+- **Strictly-Scoped Rough Cut Agent:** Runs a bounded multi-step ReAct loop restricted exclusively to 5 QuickShelf editorial tools (`search_clips_visual`, `search_dialogue_and_briefs`, `inspect_clip_visual`, `search_audio_vibe`, `finalize_rough_cut`) + an automated **Editorial Critic** that grounds real SQLite clip IDs, prunes near-duplicate shots, trims In/Out bounds, and logs a transparent step-by-step trace.
+- **Persistent VLM Sight Cache:** Rec.709 filmstrip descriptions inspected by `gemma3:4b` are cached in SQLite (`clip_visual_notes`) and reused instantaneously in future runs.
+- **Learned Taste & Editable Memory:** Automatically derives an implicit **Visual Taste Centroid** from your `4–5★`/approved clips minus `Dud`/rejected cues, learns preferences from 👍/👎 rough-cut feedback, and lets you curate global or per-project rules in the **Memory** tab.
+- **Trimmed DaVinci Resolve FCPXML v1.10 Export:** Exports trimmed `<asset-clip>` In/Out selections with `<timeMap>` slow-mo conforms (60p→24p at 40%), beat `<chapter-marker>`s, Music/SFX audio lanes, and **full original clip durations preserved in `<resources>`** so Resolve retains complete slip/trim handles.
+
+---
+
+## Quick Start
+
+### Prerequisites
+- **Windows 10/11 (x64)**
+- **Rust** (`rustup`), **Node.js 20+**, and **FFmpeg / FFprobe** (`winget install Gyan.FFmpeg`)
+- *(Optional)* **Ollama** with `gemma3:4b` (`ollama pull gemma3:4b`) for generative Studio & filmstrip vision
+- *(Optional)* **AMD Ryzen AI Software** for XDNA NPU acceleration
+
+### Run in Development
 ```powershell
 npm install
 npm run tauri dev
 ```
 
-To build a standalone Windows installer (`.exe`):
+### Build Standalone Windows Installer (`.exe`)
 ```powershell
 npm run tauri build
 ```
+Output: `src-tauri/target/release/bundle/nsis/QuickShelf_0.1.0_x64-setup.exe`
 
-### Optional: AMD Ryzen AI XDNA 1 NPU Setup
-If running on an AMD Ryzen AI (Hawk Point / Phoenix) laptop with AMD Ryzen AI Software installed:
+### Run Verification Suite
 ```powershell
-cd ai-npu
-python quantize_for_npu.py
+npm run build
+cd src-tauri
+cargo clippy --lib --tests -- -D warnings
+cargo test --lib
 ```
-Then select **AMD Ryzen AI NPU — VitisAI SDK (XDNA · RN50 INT8)** in **Settings**.
+
+---
+
+## Keyboard Shortcuts (Stage & Lightbox)
+| Key | Action |
+| :--- | :--- |
+| `Space` | Open / close playable Rec.709 Lightbox |
+| `A` / `B` / `D` | Assign `A-Roll`, `B-Roll`, or `Dud` role to selected clips |
+| `1` – `5` | Set 1–5★ rating (`0` clears rating) |
+| `←` / `→` | Step to previous / next clip in Lightbox |
+| `Ctrl+A` / `Esc` | Select all visible / clear selection |
+
+---
+
+## Documentation
+- [**Architecture & Security Reference**](docs/ARCHITECTURE.md) — Tauri IPC, SQLite WAL schema, bounded agent security, FCPXML v1.10 structure
+- [**Local AI Hardware Guide**](docs/LOCAL_AI_GUIDE.md) — AMD Ryzen AI XDNA NPU setup, RTX 5050 Ollama tuning, CLAP/Whisper ONNX & taste memory
+- [**DaVinci Resolve Workflow Guide**](docs/DAVINCI_RESOLVE_WORKFLOW.md) — C-Log3 LUTs, SD offload, project folder templates, trimmed rough cuts & handles
+- [**Changelog**](CHANGELOG.md) · [**Contributing**](CONTRIBUTING.md) · [**License (MIT)**](LICENSE)

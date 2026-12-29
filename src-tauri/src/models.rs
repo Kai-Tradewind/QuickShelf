@@ -195,6 +195,17 @@ pub struct ToolchainStatus {
     pub ffmpeg_version: Option<String>,
     pub cache_dir: String,
     pub db_path: String,
+    #[serde(default)]
+    pub cache_size_mb: f64,
+    #[serde(default)]
+    pub cache_file_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheClearResult {
+    pub removed_files: usize,
+    pub freed_mb: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -463,6 +474,12 @@ pub struct LocalLlmStatus {
     pub endpoint: String,
     pub detected_models: Vec<String>,
     pub active_model: String,
+    #[serde(default)]
+    pub loaded_model: String,
+    #[serde(default)]
+    pub vram_used_mb: u64,
+    #[serde(default)]
+    pub context_length: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -361,8 +361,10 @@ mod tests {
         std::fs::write(&sd_sfx, b"wav_sample").unwrap();
 
         let db = Database::open(&base.join("qs.db")).unwrap();
-        let mut settings = AppSettings::default();
-        settings.destination_root = dst_dir.to_string_lossy().to_string();
+        let settings = AppSettings {
+            destination_root: dst_dir.to_string_lossy().to_string(),
+            ..Default::default()
+        };
 
         let req = QuickstartRequest {
             bucket: "client".to_string(),
@@ -421,9 +423,11 @@ mod tests {
             .unwrap();
 
         let db = Database::open(&base.join("qs_multi.db")).unwrap();
-        let mut settings = AppSettings::default();
-        settings.destination_root = dst_dir.to_string_lossy().to_string();
-        settings.split_multiday_footage = true;
+        let settings = AppSettings {
+            destination_root: dst_dir.to_string_lossy().to_string(),
+            split_multiday_footage: true,
+            ..Default::default()
+        };
 
         let req = QuickstartRequest {
             bucket: "client".to_string(),

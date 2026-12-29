@@ -1,0 +1,47 @@
+name: QuickShelf CI
+
+on:
+  push:
+    branches: [main, "feat/**", "audit/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript check & Vite production build
+        run: npm run build
+
+      - name: Rust Clippy (zero warnings)
+        working-directory: src-tauri
+        run: cargo clippy --lib --tests -- -D warnings
+
+      - name: Rust unit & integration tests
+        working-directory: src-tauri
+        run: cargo test --lib
+
+      - name: Validate AMD NPU Python scripts syntax
+        run: python -m py_compile ai-npu/npu_worker.py ai-npu/quantize_for_npu.py

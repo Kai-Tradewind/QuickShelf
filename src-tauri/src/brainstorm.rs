@@ -98,7 +98,7 @@ pub fn is_vision_capable_model(model_name: &str) -> bool {
 /// Pure-Rust standard Base64 encoder (RFC 4648) for attaching Rec.709 filmstrips to Ollama VLM calls.
 pub fn base64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     let mut i = 0;
     while i + 3 <= input.len() {
         let n = ((input[i] as u32) << 16) | ((input[i + 1] as u32) << 8) | (input[i + 2] as u32);
@@ -219,6 +219,9 @@ pub fn probe_local_llm(endpoint: &str, configured_model: &str) -> LocalLlmStatus
             endpoint: endpoint.trim().to_string(),
             detected_models: Vec::new(),
             active_model: String::new(),
+            loaded_model: String::new(),
+            vram_used_mb: 0,
+            context_length: 0,
         };
     };
 
@@ -270,11 +273,48 @@ pub fn probe_local_llm(endpoint: &str, configured_model: &str) -> LocalLlmStatus
         models.first().cloned().unwrap_or_default()
     };
 
+    let mut loaded_model = String::new();
+    let mut vram_used_mb = 0u64;
+    let mut context_length = 0u64;
+
+    // 3. Query Ollama `/api/ps` for live GPU VRAM residency & active context window
+    if !models.is_empty() {
+        if let Ok(resp) = agent.get(&format!("{}/api/ps", base)).call() {
+            if let Ok(body_str) = resp.into_string() {
+                if let Ok(val) = serde_json::from_str::<Value>(&body_str) {
+                    if let Some(first) = val
+                        .get("models")
+                        .and_then(|v| v.as_array())
+                        .and_then(|a| a.first())
+                    {
+                        loaded_model = first
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let vram_bytes = first
+                            .get("size_vram")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0);
+                        vram_used_mb = vram_bytes / (1024 * 1024);
+                        context_length = first
+                            .get("context_length")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0);
+                    }
+                }
+            }
+        }
+    }
+
     LocalLlmStatus {
         available,
         endpoint: base.to_string(),
         detected_models: models,
         active_model,
+        loaded_model,
+        vram_used_mb,
+        context_length,
     }
 }
 
@@ -341,8 +381,10 @@ fn query_local_llm_json(
         "prompt": user_prompt,
         "format": "json",
         "stream": false,
+        "keep_alive": "10m",
         "options": {
             "temperature": temp,
+            "num_ctx": 8192,
             "num_predict": 1100
         }
     });
@@ -425,8 +467,10 @@ fn query_local_llm_chat(
         "model": model,
         "messages": messages,
         "stream": false,
+        "keep_alive": "10m",
         "options": {
             "temperature": temp,
+            "num_ctx": 8192,
             "num_predict": 1100
         }
     });
@@ -1869,7 +1913,7 @@ mod tests {
         };
         let baseline = generate_edit_blueprint(
             &[v1.clone(), v2.clone()],
-            &[m1.clone()],
+            std::slice::from_ref(&m1),
             &HashMap::new(),
             &HashMap::new(),
             None,
@@ -1888,7 +1932,7 @@ mod tests {
             draft,
             baseline,
             &[v1.clone(), v2.clone()],
-            &[m1.clone()],
+            std::slice::from_ref(&m1),
             "Local LLM (gemma3:4b)".to_string(),
             vec!["C0020.MP4".to_string()],
         );

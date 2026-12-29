@@ -1,7 +1,7 @@
 [package]
 name = "footage-organizer"
 version = "0.1.0"
-description = "Lightweight local desktop footage organizer for Canon 10-bit H.265 C-Log3 & DaVinci Resolve"
+description = "QuickShelf — 100% local AI footage organizer, editorial agent, and DaVinci Resolve rough-cut studio for Canon 10-bit H.265 C-Log3"
 authors = ["Kai"]
 edition = "2021"
 

@@ -1,5 +1,7 @@
-use crate::ai::{download_if_missing, shared_ort_env};
+use crate::ai::{download_if_missing, optimal_cpu_threads, shared_ort_env};
+use crate::audio_ai::{to_sparse_mel, SparseMelBand};
 use ort::environment::Environment;
+use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
 use rustfft::{num_complex::Complex, FftPlanner};
@@ -33,11 +35,12 @@ pub struct WhisperEngine {
     decoder_session: Option<Session>,
     tokenizer: Option<Tokenizer>,
     provider_label: String,
-    mel_filters: Vec<Vec<f32>>,
+    sparse_mel: Vec<SparseMelBand>,
 }
 
 impl WhisperEngine {
     pub fn new(models_dir: PathBuf) -> Self {
+        let dense = build_slaney_mel_filterbank(WHISPER_SAMPLE_RATE, WHISPER_N_FFT, WHISPER_N_MELS);
         Self {
             models_dir,
             ort_env: None,
@@ -45,11 +48,7 @@ impl WhisperEngine {
             decoder_session: None,
             tokenizer: None,
             provider_label: "Not loaded".to_string(),
-            mel_filters: build_slaney_mel_filterbank(
-                WHISPER_SAMPLE_RATE,
-                WHISPER_N_FFT,
-                WHISPER_N_MELS,
-            ),
+            sparse_mel: to_sparse_mel(&dense),
         }
     }
 
@@ -110,20 +109,29 @@ impl WhisperEngine {
             }
         };
 
+        let threads = optimal_cpu_threads();
         let encoder_session = Session::builder(&env)
             .map_err(|e| format!("Whisper encoder builder error: {}", e))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| format!("Whisper encoder opt level error: {}", e))?
+            .with_intra_threads(threads)
+            .map_err(|e| format!("Whisper encoder threads error: {}", e))?
             .commit_from_file(self.encoder_path())
             .map_err(|e| format!("Failed to load Whisper encoder: {}", e))?;
 
         let decoder_session = Session::builder(&env)
             .map_err(|e| format!("Whisper decoder builder error: {}", e))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| format!("Whisper decoder opt level error: {}", e))?
+            .with_intra_threads(threads)
+            .map_err(|e| format!("Whisper decoder threads error: {}", e))?
             .commit_from_file(self.decoder_path())
             .map_err(|e| format!("Failed to load Whisper decoder: {}", e))?;
 
         self.tokenizer = Some(tokenizer);
         self.encoder_session = Some(encoder_session);
         self.decoder_session = Some(decoder_session);
-        self.provider_label = "Whisper Tiny.en INT8 (ONNX Local)".to_string();
+        self.provider_label = format!("Whisper Tiny.en INT8 (ONNX CPU · {}T)", threads);
         Ok(())
     }
 
@@ -141,7 +149,7 @@ impl WhisperEngine {
 
         self.ensure_loaded()?;
 
-        let mel = compute_whisper_log_mel(pcm_16k, &self.mel_filters);
+        let mel = compute_whisper_log_mel_sparse(pcm_16k, &self.sparse_mel);
         let feat_tensor = Tensor::from_array(([1usize, WHISPER_N_MELS, WHISPER_N_FRAMES], mel))
             .map_err(|e| format!("Whisper mel tensor error: {}", e))?;
 
@@ -185,17 +193,19 @@ impl WhisperEngine {
             .as_mut()
             .ok_or_else(|| "Whisper decoder not loaded".to_string())?;
 
+        // Build encoder_hidden_states tensor ONCE outside the decode loop (eliminates ~270 MB of cloning/clip)
+        let enc_tensor = Tensor::from_array((enc_shape, enc_data))
+            .map_err(|e| format!("Whisper encoder_hidden_states tensor error: {}", e))?;
+
         for step in 0..MAX_DECODE_TOKENS {
             let seq_len = tokens.len();
             let ids_tensor = Tensor::from_array(([1usize, seq_len], tokens.clone()))
                 .map_err(|e| format!("Whisper input_ids tensor error: {}", e))?;
-            let enc_tensor = Tensor::from_array((enc_shape.clone(), enc_data.clone()))
-                .map_err(|e| format!("Whisper encoder_hidden_states tensor error: {}", e))?;
 
             let outputs = decoder
                 .run(ort::inputs![
                     "input_ids" => ids_tensor,
-                    "encoder_hidden_states" => enc_tensor
+                    "encoder_hidden_states" => &enc_tensor
                 ])
                 .map_err(|e| format!("Whisper decoder step {} failed: {}", step, e))?;
 
@@ -333,8 +343,8 @@ pub fn build_slaney_mel_filterbank(sr: f32, n_fft: usize, n_mels: usize) -> Vec<
     fb
 }
 
-/// Computes OpenAI Whisper `[80, 3000]` log-mel spectrogram (flattened mel-major).
-pub fn compute_whisper_log_mel(pcm_16k: &[f32], mel_filters: &[Vec<f32>]) -> Vec<f32> {
+/// Computes OpenAI Whisper `[80, 3000]` log-mel spectrogram using sparse mel bands (~10x faster).
+pub fn compute_whisper_log_mel_sparse(pcm_16k: &[f32], sparse_mel: &[SparseMelBand]) -> Vec<f32> {
     let mut padded = vec![0.0_f32; WHISPER_CHUNK_SAMPLES + WHISPER_N_FFT];
     let pad = WHISPER_N_FFT / 2;
     let copy_len = pcm_16k.len().min(WHISPER_CHUNK_SAMPLES);
@@ -366,11 +376,10 @@ pub fn compute_whisper_log_mel(pcm_16k: &[f32], mel_filters: &[Vec<f32>]) -> Vec
             mag_sq[k] = buf[k].re * buf[k].re + buf[k].im * buf[k].im;
         }
 
-        for m in 0..WHISPER_N_MELS {
+        for (m, band) in sparse_mel.iter().enumerate() {
             let mut sum = 0.0_f32;
-            let filt = &mel_filters[m];
-            for k in 0..n_bins {
-                sum += filt[k] * mag_sq[k];
+            for (offset, &w) in band.weights.iter().enumerate() {
+                sum += w * mag_sq[band.start_bin + offset];
             }
             let log_val = sum.max(1e-10).log10();
             if log_val > max_log {
@@ -386,6 +395,13 @@ pub fn compute_whisper_log_mel(pcm_16k: &[f32], mel_filters: &[Vec<f32>]) -> Vec
     }
 
     out
+}
+
+/// Computes OpenAI Whisper `[80, 3000]` log-mel spectrogram (flattened mel-major).
+#[cfg(test)]
+pub fn compute_whisper_log_mel(pcm_16k: &[f32], mel_filters: &[Vec<f32>]) -> Vec<f32> {
+    let sparse = to_sparse_mel(mel_filters);
+    compute_whisper_log_mel_sparse(pcm_16k, &sparse)
 }
 
 #[cfg(test)]

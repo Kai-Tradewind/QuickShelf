@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   Check,
@@ -25,8 +34,11 @@ import {
 import { api } from "./api";
 import { ClipCard } from "./components/ClipCard";
 import { ClipLightbox } from "./components/ClipLightbox";
-import { CreativeStudio } from "./components/CreativeStudio";
 import { DryRunModal } from "./components/DryRunModal";
+
+const CreativeStudio = lazy(() =>
+  import("./components/CreativeStudio").then((m) => ({ default: m.CreativeStudio }))
+);
 import { QuickstartModal } from "./components/QuickstartModal";
 import { ResolveExportModal } from "./components/ResolveExportModal";
 import { SettingsModal } from "./components/SettingsModal";
@@ -1207,17 +1219,25 @@ export function App() {
             )}
           </main>
         ) : view === "studio" ? (
-          <CreativeStudio
-            existingProjects={existingProjects}
-            selectedClips={selectedClips}
-            onOpenLightbox={(c) => {
-              setOverrideLightboxClip(c);
-              setLightboxClipId(c.id);
-            }}
-            onReveal={(p) => api.revealInExplorer(p)}
-            onExportBlueprintToResolve={handleExportBlueprintToResolve}
-            onNotify={notify}
-          />
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center bg-obsidian font-mono text-xs text-ash">
+                Loading Creative Studio...
+              </div>
+            }
+          >
+            <CreativeStudio
+              existingProjects={existingProjects}
+              selectedClips={selectedClips}
+              onOpenLightbox={(c) => {
+                setOverrideLightboxClip(c);
+                setLightboxClipId(c.id);
+              }}
+              onReveal={(p) => api.revealInExplorer(p)}
+              onExportBlueprintToResolve={handleExportBlueprintToResolve}
+              onNotify={notify}
+            />
+          </Suspense>
         ) : (
           /* Library View — Clean 2-Tier Search & Contextual Filters */
           <main className="flex flex-1 flex-col overflow-hidden">
@@ -1978,6 +1998,14 @@ export function App() {
           onDownloadClap={handleDownloadClap}
           onDownloadWhisper={handleDownloadWhisper}
           onResetMismatchedAi={handleResetMismatchedAi}
+          onCacheCleared={async (removedFiles, freedMb) => {
+            previewSeenRef.current.clear();
+            previewQueueRef.current = [];
+            setStagedClips((prev) => prev.map((c) => ({ ...c, filmstripPath: null })));
+            setLibraryClips((prev) => prev.map((c) => ({ ...c, filmstripPath: null })));
+            await refreshSystem();
+            notify(`Cleared ${removedFiles} preview cache files (${freedMb.toFixed(1)} MB freed)`);
+          }}
           onClose={() => setShowSettings(false)}
           onSave={handleSaveSettings}
         />

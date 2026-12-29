@@ -251,8 +251,10 @@ fn call_ollama_agent_step(
         "messages": messages,
         "format": "json",
         "stream": false,
+        "keep_alive": "10m",
         "options": {
             "temperature": temperature.clamp(0.1, 0.9),
+            "num_ctx": 8192,
             "num_predict": 950
         }
     });
@@ -334,8 +336,10 @@ fn inspect_filmstrip_with_vlm(
         ),
         "images": [b64],
         "stream": false,
+        "keep_alive": "10m",
         "options": {
             "temperature": 0.3,
+            "num_ctx": 8192,
             "num_predict": 140
         }
     });
@@ -556,6 +560,8 @@ pub fn run_editorial_agent(
     audio_embeddings: &HashMap<String, Vec<f32>>,
     memory_rules: &[EditorialMemoryRule],
     feedback_scores: &HashMap<String, f32>,
+    cached_visual_notes: &HashMap<String, String>,
+    new_visual_notes: &mut Vec<(String, String, String)>,
     mut ai_engine: Option<&mut AiEngine>,
     mut audio_ai: Option<&mut AudioAiEngine>,
     settings: &AppSettings,
@@ -598,6 +604,9 @@ pub fn run_editorial_agent(
             endpoint: String::new(),
             detected_models: Vec::new(),
             active_model: String::new(),
+            loaded_model: String::new(),
+            vram_used_mb: 0,
+            context_length: 0,
         }
     };
 
@@ -846,8 +855,17 @@ RULES:\n\
                     let lines: Vec<String> = hits
                         .iter()
                         .map(|(c, sc)| {
+                            let cached_sight = cached_visual_notes
+                                .get(&c.id)
+                                .map(|n| {
+                                    format!(
+                                        " | visual=\"{}\"",
+                                        n.chars().take(90).collect::<String>()
+                                    )
+                                })
+                                .unwrap_or_default();
                             format!(
-                                "- id={} | file={} | role={} | {:.0}fps | {:.1}s | {}★ | tags=[{}] | score={:.2}",
+                                "- id={} | file={} | role={} | {:.0}fps | {:.1}s | {}★ | tags=[{}] | score={:.2}{}",
                                 c.id,
                                 c.original_filename,
                                 if c.ai_role.is_empty() { "B-Roll" } else { &c.ai_role },
@@ -855,7 +873,8 @@ RULES:\n\
                                 c.duration_sec,
                                 c.rating,
                                 c.ai_tags.join(", "),
-                                sc
+                                sc,
+                                cached_sight
                             )
                         })
                         .collect();
@@ -954,15 +973,25 @@ RULES:\n\
                         .or_else(|| video_by_name.get(&key))
                         .cloned();
 
+                    let mut used_cache = false;
                     let visual_note = if let Some(ref clip) = found {
-                        if vision_capable && vision_inspections_used < 2 {
+                        if let Some(cached) = cached_visual_notes.get(&clip.id) {
+                            used_cache = true;
+                            cached.clone()
+                        } else if vision_capable && vision_inspections_used < 2 {
                             vision_inspections_used += 1;
-                            inspect_filmstrip_with_vlm(
+                            if let Some(fresh) = inspect_filmstrip_with_vlm(
                                 &llm_status.endpoint,
                                 &llm_status.active_model,
                                 clip,
-                            )
-                            .unwrap_or_else(|| {
+                            ) {
+                                new_visual_notes.push((
+                                    clip.id.clone(),
+                                    llm_status.active_model.clone(),
+                                    fresh.clone(),
+                                ));
+                                fresh
+                            } else {
                                 format!(
                                     "{} ({:.0}fps, {:.1}s, tags: {}) — filmstrip unavailable for VLM.",
                                     clip.original_filename,
@@ -970,7 +999,7 @@ RULES:\n\
                                     clip.duration_sec,
                                     clip.ai_tags.join(", ")
                                 )
-                            })
+                            }
                         } else {
                             format!(
                                 "{} ({:.0}fps, {:.1}s, role: {}, tags: {})",
@@ -989,7 +1018,9 @@ RULES:\n\
                     trace.push(AgentTraceStep {
                         step: step_num,
                         tool: "inspect_clip_visual".to_string(),
-                        accelerator: if vision_capable {
+                        accelerator: if used_cache {
+                            "SQLite / Cached VLM Sight".to_string()
+                        } else if vision_capable {
                             format!("RTX 5050 / VLM ({})", llm_status.active_model)
                         } else {
                             "Metadata Inspector".to_string()
@@ -1297,7 +1328,7 @@ RULES:\n\
         }
         // 04 Hero Outro
         let mut remaining_sorted = usable_videos.clone();
-        remaining_sorted.sort_by(|a, b| b.rating.cmp(&a.rating));
+        remaining_sorted.sort_by_key(|a| std::cmp::Reverse(a.rating));
         for cand in remaining_sorted {
             if try_push_cut(
                 cand,
@@ -1525,8 +1556,10 @@ mod tests {
         embs.insert(v3.id.clone(), vec![0.0, 0.0, 1.0, 0.0]);
         embs.insert(v4.id.clone(), vec![0.0, 0.0, 0.0, 1.0]);
 
-        let mut settings = AppSettings::default();
-        settings.ai_device = "npu_vitisai".to_string();
+        let settings = AppSettings {
+            ai_device: "npu_vitisai".to_string(),
+            ..Default::default()
+        };
 
         let clips = vec![v1.clone(), v2.clone(), v3.clone(), v4.clone()];
         let req = AgentRoughCutRequest {
@@ -1539,6 +1572,7 @@ mod tests {
             use_local_llm: false,
         };
 
+        let mut new_notes = Vec::new();
         let res = run_editorial_agent(
             &clips,
             &clips,
@@ -1547,6 +1581,8 @@ mod tests {
             &HashMap::new(),
             &[],
             &HashMap::new(),
+            &HashMap::new(),
+            &mut new_notes,
             None,
             None,
             &settings,

@@ -1,4 +1,5 @@
 """
+QuickShelf AMD Ryzen AI NPU Quantization Utility.
 Downloads OpenAI CLIP ResNet-50 (CNN vision + matching 1024-dim text encoder) from
 mlunar/clip-variants on Hugging Face and Static-QDQ INT8 quantizes the CNN vision model
 for AMD Ryzen AI XDNA 1 (PHX/HPT, target=X1 / phoenix/4x4.xclbin) NPU acceleration.

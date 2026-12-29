@@ -17,10 +17,11 @@ use db::Database;
 use models::{
     AgentRoughCutRequest, AgentRoughCutResponse, AiStatus, AppSettings, AudioMatchRequest,
     AudioMatchResponse, BrainstormChatRequest, BrainstormChatResponse, BrainstormRequest,
-    BrainstormResponse, CleanupEmptyResult, ClipMetaPatch, ClipRecord, DriveRelinkResult,
-    DryRunPlan, DuplicateGroup, EditorialMemoryRule, LibraryQuery, LocalLlmStatus,
-    MoveBatchSummary, OllamaPullResult, QuickstartRequest, QuickstartResult, RemovableDriveInfo,
-    ResolveExportRequest, ResolveExportResult, RoughCutFeedbackRequest, ToolchainStatus,
+    BrainstormResponse, CacheClearResult, CleanupEmptyResult, ClipMetaPatch, ClipRecord,
+    DriveRelinkResult, DryRunPlan, DuplicateGroup, EditorialMemoryRule, LibraryQuery,
+    LocalLlmStatus, MoveBatchSummary, OllamaPullResult, QuickstartRequest, QuickstartResult,
+    RemovableDriveInfo, ResolveExportRequest, ResolveExportResult, RoughCutFeedbackRequest,
+    ToolchainStatus,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,23 @@ fn get_toolchain_status(state: State<'_, AppState>) -> Result<ToolchainStatus, S
     let db = state.db.lock().map_err(|e| e.to_string())?;
     let settings = db.get_settings().map_err(|e| e.to_string())?;
     Ok(media::check_toolchain(&settings, &state.cache_dir, &db.path))
+}
+
+#[tauri::command]
+async fn clear_preview_cache(state: State<'_, AppState>) -> Result<CacheClearResult, String> {
+    let db_arc = Arc::clone(&state.db);
+    let cache_dir = state.cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (removed_files, freed_mb) = media::clear_preview_cache(&cache_dir)?;
+        let db = db_arc.lock().map_err(|e| e.to_string())?;
+        db.clear_all_filmstrips().map_err(|e| e.to_string())?;
+        Ok(CacheClearResult {
+            removed_files,
+            freed_mb,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -94,10 +112,10 @@ async fn scan_folder(
                 stored.push(rec);
             }
         }
-        for clip in new_clips {
-            let saved = db.upsert_scanned_clip(&clip).map_err(|e| e.to_string())?;
-            stored.push(saved);
-        }
+        let saved_new = db
+            .upsert_scanned_clips_batch(&new_clips)
+            .map_err(|e| e.to_string())?;
+        stored.extend(saved_new);
         stored.sort_by(|a, b| a.original_filename.cmp(&b.original_filename));
         Ok(stored)
     })
@@ -191,13 +209,8 @@ fn bulk_update_clips(
     patch: ClipMetaPatch,
 ) -> Result<Vec<ClipRecord>, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    let mut updated = Vec::with_capacity(clip_ids.len());
-    for id in clip_ids {
-        if let Ok(rec) = db.update_clip_meta(&id, &patch) {
-            updated.push(rec);
-        }
-    }
-    Ok(updated)
+    db.bulk_update_clips_batch(&clip_ids, &patch)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -964,6 +977,7 @@ async fn run_editorial_agent(
             audio_embs,
             memory_rules,
             feedback_scores,
+            cached_visual_notes,
             settings,
         ) = {
             let db = db_arc.lock().map_err(|e| e.to_string())?;
@@ -1004,6 +1018,7 @@ async fn run_editorial_agent(
                 .list_editorial_memory(req.project_name.as_deref())
                 .unwrap_or_default();
             let feedback_scores = db.get_feedback_scores().unwrap_or_default();
+            let visual_notes = db.get_visual_notes().unwrap_or_default();
 
             (
                 context_clips,
@@ -1013,25 +1028,42 @@ async fn run_editorial_agent(
                 a_embs,
                 memory_rules,
                 feedback_scores,
+                visual_notes,
                 settings,
             )
         };
 
-        let mut ai_eng = ai_arc.lock().map_err(|e| e.to_string())?;
-        let mut audio_eng = audio_ai_arc.lock().map_err(|e| e.to_string())?;
-        Ok(editorial_agent::run_editorial_agent(
-            &context_clips,
-            &all_clips,
-            &all_audio,
-            &vision_embs,
-            &audio_embs,
-            &memory_rules,
-            &feedback_scores,
-            Some(&mut ai_eng),
-            Some(&mut audio_eng),
-            &settings,
-            &req,
-        ))
+        let mut new_visual_notes: Vec<(String, String, String)> = Vec::new();
+        let response = {
+            let mut ai_eng = ai_arc.lock().map_err(|e| e.to_string())?;
+            let mut audio_eng = audio_ai_arc.lock().map_err(|e| e.to_string())?;
+            editorial_agent::run_editorial_agent(
+                &context_clips,
+                &all_clips,
+                &all_audio,
+                &vision_embs,
+                &audio_embs,
+                &memory_rules,
+                &feedback_scores,
+                &cached_visual_notes,
+                &mut new_visual_notes,
+                Some(&mut ai_eng),
+                Some(&mut audio_eng),
+                &settings,
+                &req,
+            )
+        };
+
+        // Persist newly generated VLM filmstrip observations so future runs reuse them in 0ms
+        if !new_visual_notes.is_empty() {
+            if let Ok(db) = db_arc.lock() {
+                for (cid, model, note) in new_visual_notes {
+                    let _ = db.save_visual_note(&cid, &model, &note);
+                }
+            }
+        }
+
+        Ok(response)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1211,6 +1243,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_toolchain_status,
+            clear_preview_cache,
             get_settings,
             save_settings,
             scan_folder,

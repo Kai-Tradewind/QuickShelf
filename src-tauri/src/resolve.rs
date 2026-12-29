@@ -347,10 +347,8 @@ pub fn export_fcpxml(
     // Optional Selects Bin smart-collection event references so Resolve imports clips into an organized bin too
     let mut bin_clips_xml = String::new();
     if req.export_mode == "selects_bin" {
-        let mut r_idx = 2usize;
-        for clip in &video_clips {
+        for (r_idx, clip) in (2usize..).zip(video_clips.iter()) {
             let res_id = format!("r{}", r_idx);
-            r_idx += 1;
             let dur_sec = if clip.duration_sec > 0.1 { clip.duration_sec } else { 5.0 };
             let frames = sec_to_frames(dur_sec, tl_num, tl_den);
             let dur_rat = format_rational(frames, tl_num, tl_den);

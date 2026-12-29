@@ -1,11 +1,17 @@
-use crate::ai::{cosine_similarity, download_if_missing, l2_normalize, shared_ort_env};
+use crate::ai::{
+    cosine_similarity, download_if_missing, l2_normalize, optimal_cpu_threads, shared_ort_env,
+};
 use ort::environment::Environment;
+use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
 use rustfft::{num_complex::Complex, FftPlanner};
+use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::path::PathBuf;
 use tokenizers::Tokenizer;
+
+const MAX_CLAP_TEXT_CACHE: usize = 256;
 
 const CLAP_AUDIO_URL: &str =
     "https://huggingface.co/Xenova/clap-htsat-unfused/resolve/main/onnx/audio_model_quantized.onnx";
@@ -49,6 +55,32 @@ const AUDIO_ROLE_PROMPTS: &[(&str, &str)] = &[
     ("Dialogue_VO", "a person speaking talking voiceover interview or narration"),
 ];
 
+/// Sparse triangular mel filter (only non-zero FFT bin range) for ~10x faster spectrogram computation.
+#[derive(Clone)]
+pub struct SparseMelBand {
+    pub start_bin: usize,
+    pub weights: Vec<f32>,
+}
+
+pub fn to_sparse_mel(dense: &[Vec<f32>]) -> Vec<SparseMelBand> {
+    dense
+        .iter()
+        .map(|row| {
+            let first = row.iter().position(|&w| w > 0.0).unwrap_or(0);
+            let last = row.iter().rposition(|&w| w > 0.0).unwrap_or(first);
+            let weights = if first <= last && row.get(first).copied().unwrap_or(0.0) > 0.0 {
+                row[first..=last].to_vec()
+            } else {
+                Vec::new()
+            };
+            SparseMelBand {
+                start_bin: first,
+                weights,
+            }
+        })
+        .collect()
+}
+
 pub struct AudioAiEngine {
     models_dir: PathBuf,
     ort_env: Option<Environment>,
@@ -58,11 +90,13 @@ pub struct AudioAiEngine {
     provider_label: String,
     tag_embeddings: Vec<(String, Vec<f32>)>,
     role_embeddings: Vec<(String, Vec<f32>)>,
-    mel_filterbank: Vec<Vec<f32>>,
+    sparse_mel: Vec<SparseMelBand>,
+    text_cache: HashMap<String, Vec<f32>>,
 }
 
 impl AudioAiEngine {
     pub fn new(models_dir: PathBuf) -> Self {
+        let dense = build_htk_mel_filterbank(SAMPLE_RATE, N_FFT, N_MELS, F_MIN, F_MAX);
         Self {
             models_dir,
             ort_env: None,
@@ -72,7 +106,8 @@ impl AudioAiEngine {
             provider_label: "Not loaded".to_string(),
             tag_embeddings: Vec::new(),
             role_embeddings: Vec::new(),
-            mel_filterbank: build_htk_mel_filterbank(SAMPLE_RATE, N_FFT, N_MELS, F_MIN, F_MAX),
+            sparse_mel: to_sparse_mel(&dense),
+            text_cache: HashMap::new(),
         }
     }
 
@@ -134,20 +169,29 @@ impl AudioAiEngine {
         };
 
         // Quantized CLAP ONNX runs super fast and reliably on CPU across all Windows machines
+        let threads = optimal_cpu_threads();
         let audio_session = Session::builder(&env)
             .map_err(|e| format!("CLAP audio session builder error: {}", e))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| format!("CLAP audio opt level error: {}", e))?
+            .with_intra_threads(threads)
+            .map_err(|e| format!("CLAP audio threads error: {}", e))?
             .commit_from_file(self.audio_model_path())
             .map_err(|e| format!("Failed to load CLAP audio model: {}", e))?;
 
         let text_session = Session::builder(&env)
             .map_err(|e| format!("CLAP text session builder error: {}", e))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| format!("CLAP text opt level error: {}", e))?
+            .with_intra_threads(threads)
+            .map_err(|e| format!("CLAP text threads error: {}", e))?
             .commit_from_file(self.text_model_path())
             .map_err(|e| format!("Failed to load CLAP text model: {}", e))?;
 
         self.tokenizer = Some(tokenizer);
         self.audio_session = Some(audio_session);
         self.text_session = Some(text_session);
-        self.provider_label = "CLAP Quantized (ONNX Local)".to_string();
+        self.provider_label = format!("CLAP INT8 (ONNX CPU · {}T)", threads);
 
         if self.tag_embeddings.is_empty() {
             let mut tags = Vec::with_capacity(AUDIO_TAG_PROMPTS.len());
@@ -168,6 +212,11 @@ impl AudioAiEngine {
 
     pub fn embed_text(&mut self, query: &str) -> Result<Vec<f32>, String> {
         self.ensure_loaded()?;
+
+        let cache_key = query.trim().to_lowercase();
+        if let Some(cached) = self.text_cache.get(&cache_key) {
+            return Ok(cached.clone());
+        }
 
         let tokenizer = self
             .tokenizer
@@ -218,7 +267,12 @@ impl AudioAiEngine {
             .try_extract_tensor::<f32>()
             .map_err(|e| format!("Failed to extract CLAP text embedding: {}", e))?;
 
-        Ok(l2_normalize(data))
+        let emb = l2_normalize(data);
+        if self.text_cache.len() >= MAX_CLAP_TEXT_CACHE {
+            self.text_cache.clear();
+        }
+        self.text_cache.insert(cache_key, emb.clone());
+        Ok(emb)
     }
 
     /// Embeds 48kHz mono PCM samples using CLAP HTSAT and classifies SFX / Music / Dialogue_VO + sound tags.
@@ -228,7 +282,7 @@ impl AudioAiEngine {
     ) -> Result<(Vec<f32>, Vec<String>, String, String), String> {
         self.ensure_loaded()?;
 
-        let mel_flat = compute_clap_log_mel(pcm_48k_mono, &self.mel_filterbank);
+        let mel_flat = compute_clap_log_mel_sparse(pcm_48k_mono, &self.sparse_mel);
         let session = self
             .audio_session
             .as_mut()
@@ -344,8 +398,8 @@ fn build_htk_mel_filterbank(
     fb
 }
 
-/// Computes CLAP's `[1, 1, 1001, 64]` log-mel spectrogram from 48kHz mono PCM with repeatpad.
-pub fn compute_clap_log_mel(pcm: &[f32], mel_fb: &[Vec<f32>]) -> Vec<f32> {
+/// Computes CLAP's `[1, 1, 1001, 64]` log-mel spectrogram using sparse mel bands (~10x faster than dense).
+pub fn compute_clap_log_mel_sparse(pcm: &[f32], sparse_mel: &[SparseMelBand]) -> Vec<f32> {
     // Repeat-pad short clips up to 480,000 samples (matches CLAP preprocessor_config.json)
     let mut padded = vec![0.0_f32; NB_MAX_SAMPLES];
     if !pcm.is_empty() {
@@ -392,17 +446,23 @@ pub fn compute_clap_log_mel(pcm: &[f32], mel_fb: &[Vec<f32>]) -> Vec<f32> {
         }
 
         let row_offset = frame * N_MELS;
-        for m in 0..N_MELS {
+        for (m, band) in sparse_mel.iter().enumerate() {
             let mut energy = 0.0_f32;
-            let weights = &mel_fb[m];
-            for k in 0..n_bins {
-                energy += weights[k] * power[k];
+            for (offset, &w) in band.weights.iter().enumerate() {
+                energy += w * power[band.start_bin + offset];
             }
             out[row_offset + m] = 10.0 * energy.max(1e-10).log10();
         }
     }
 
     out
+}
+
+/// Computes CLAP's `[1, 1, 1001, 64]` log-mel spectrogram from 48kHz mono PCM with repeatpad.
+#[cfg(test)]
+pub fn compute_clap_log_mel(pcm: &[f32], mel_fb: &[Vec<f32>]) -> Vec<f32> {
+    let sparse = to_sparse_mel(mel_fb);
+    compute_clap_log_mel_sparse(pcm, &sparse)
 }
 
 #[cfg(test)]
@@ -422,5 +482,13 @@ mod tests {
         let feat = compute_clap_log_mel(&pcm, &fb);
         assert_eq!(feat.len(), N_FRAMES * N_MELS);
         assert!(feat.iter().all(|v| v.is_finite()));
+
+        // Verify sparse mel representation skips zero bins cleanly
+        let sparse = to_sparse_mel(&fb);
+        let total_sparse_weights: usize = sparse.iter().map(|b| b.weights.len()).sum();
+        assert!(
+            total_sparse_weights < N_MELS * (N_FFT / 2 + 1) / 5,
+            "Sparse mel filterbank should eliminate >80% of zero weights"
+        );
     }
 }

@@ -99,6 +99,13 @@ export interface ToolchainStatus {
   ffmpegVersion: string | null;
   cacheDir: string;
   dbPath: string;
+  cacheSizeMb?: number;
+  cacheFileCount?: number;
+}
+
+export interface CacheClearResult {
+  removedFiles: number;
+  freedMb: number;
 }
 
 export interface ClipMetaPatch {
@@ -305,6 +312,9 @@ export interface LocalLlmStatus {
   endpoint: string;
   detectedModels: string[];
   activeModel: string;
+  loadedModel?: string;
+  vramUsedMb?: number;
+  contextLength?: number;
 }
 
 export interface BrainstormChatMessage {

@@ -12,6 +12,7 @@ import {
   Music,
   RefreshCw,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { api } from "../api";
@@ -28,6 +29,7 @@ interface SettingsModalProps {
   onDownloadClap: () => Promise<void>;
   onDownloadWhisper: () => Promise<void>;
   onResetMismatchedAi: () => Promise<void>;
+  onCacheCleared?: (removedFiles: number, freedMb: number) => Promise<void>;
   onClose: () => void;
   onSave: (next: AppSettings) => Promise<void>;
 }
@@ -43,11 +45,13 @@ export function SettingsModal({
   onDownloadClap,
   onDownloadWhisper,
   onResetMismatchedAi,
+  onCacheCleared,
   onClose,
   onSave,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
   const [showAdvancedPaths, setShowAdvancedPaths] = useState(false);
   const [showCustomTemplates, setShowCustomTemplates] = useState(false);
   const [llmProbe, setLlmProbe] = useState<LocalLlmStatus | null>(null);
@@ -123,6 +127,18 @@ export function SettingsModal({
       }
     } finally {
       setProbingLlm(false);
+    }
+  };
+
+  const handleClearCache = async () => {
+    setClearingCache(true);
+    try {
+      const res = await api.clearPreviewCache();
+      if (onCacheCleared) {
+        await onCacheCleared(res.removedFiles, res.freedMb);
+      }
+    } finally {
+      setClearingCache(false);
     }
   };
 
@@ -548,6 +564,15 @@ export function SettingsModal({
               Creative Studio always works offline out of the box. Optionally connect a local
               Ollama or LM Studio server on your RTX 5050 for deeper editorial brainstorming.
             </p>
+            {llmProbe?.available && (llmProbe.vramUsedMb ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-900/60 bg-emerald-950/25 px-2.5 py-1.5 font-mono text-[10px] text-emerald-300">
+                <span>GPU Resident: {llmProbe.loadedModel || llmProbe.activeModel}</span>
+                <span>
+                  {llmProbe.vramUsedMb} MB VRAM
+                  {llmProbe.contextLength ? ` · ${llmProbe.contextLength} ctx` : ""}
+                </span>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-0.5">
                 <label className="text-[10px] text-zinc-500">Server Endpoint</label>
@@ -673,6 +698,26 @@ export function SettingsModal({
             {toolchain?.ffmpegVersion && (
               <p className="truncate text-[11px] text-zinc-500">{toolchain.ffmpegVersion}</p>
             )}
+
+            <div className="flex items-center justify-between gap-2 rounded border border-zinc-800/70 bg-zinc-950/70 px-2.5 py-1.5 text-[11px]">
+              <div className="text-zinc-400">
+                Preview &amp; Proxy Cache:{" "}
+                <span className="font-mono text-zinc-200">
+                  {(toolchain?.cacheSizeMb ?? 0).toFixed(1)} MB
+                </span>{" "}
+                <span className="text-zinc-500">({toolchain?.cacheFileCount ?? 0} files)</span>
+              </div>
+              <button
+                type="button"
+                disabled={clearingCache || (toolchain?.cacheFileCount ?? 0) === 0}
+                onClick={handleClearCache}
+                className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+                title="Deletes temporary Rec.709 filmstrips & 720p playback proxies only (originals and AI embeddings stay intact)"
+              >
+                <Trash2 className="h-3 w-3" />
+                {clearingCache ? "Clearing..." : "Clear Cache"}
+              </button>
+            </div>
 
             <button
               type="button"

@@ -1,5 +1,5 @@
 """
-AMD Ryzen AI (XDNA) NPU Worker for Footage Organizer.
+AMD Ryzen AI (XDNA) NPU Worker for QuickShelf.
 Runs inside AMD's Ryzen AI Software Python environment using VitisAIExecutionProvider.
 Auto-detects PHX/HPT (XDNA 1, target=X1 + phoenix/4x4.xclbin), STX/KRK (XDNA 2), and MDS.
 Communicates with the Rust backend over newline-delimited JSON on stdin/stdout.
@@ -102,20 +102,23 @@ def build_vitisai_session(model_path: str, cache_dir: str, cache_key: str):
 
     sess_opts = ort.SessionOptions()
     sess_opts.log_severity_level = 3
+    sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
-    return (
-        ort.InferenceSession(
-            model_path,
-            sess_options=sess_opts,
-            providers=["VitisAIExecutionProvider", "CPUExecutionProvider"],
-            provider_options=[vitis_opts, {}],
-        ),
-        npu_type,
+    session = ort.InferenceSession(
+        model_path,
+        sess_options=sess_opts,
+        providers=["VitisAIExecutionProvider", "CPUExecutionProvider"],
+        provider_options=[vitis_opts, {}],
     )
+    input_name = session.get_inputs()[0].name
+    return session, input_name, npu_type
 
 
-def embed_filmstrip(session: ort.InferenceSession, filmstrip_path: str) -> list[float]:
-    img = Image.open(filmstrip_path).convert("RGB")
+def embed_filmstrip(
+    session: ort.InferenceSession, input_name: str, filmstrip_path: str
+) -> list[float]:
+    with Image.open(filmstrip_path) as raw_img:
+        img = raw_img.convert("RGB")
     total_w, total_h = img.size
     if total_w < 8 or total_h == 0:
         raise ValueError("Invalid filmstrip dimensions")
@@ -127,7 +130,6 @@ def embed_filmstrip(session: ort.InferenceSession, filmstrip_path: str) -> list[
         if frame_count >= 4
         else list(range(frame_count))
     )
-    input_name = session.get_inputs()[0].name
     accum = None
 
     for idx in sample_indices:
@@ -166,6 +168,7 @@ def main():
         model_family = "vit-b-32"
 
     vision_session = None
+    input_name = ""
     npu_type = "unknown"
 
     for raw_line in sys.stdin:
@@ -176,9 +179,14 @@ def main():
             req = json.loads(line)
             cmd = req.get("cmd")
 
-            if cmd == "ping":
+            if cmd == "quit":
+                resp = {"ok": True, "bye": True}
+                sys.stdout.write("__NPU_JSON__:" + json.dumps(resp) + "\n")
+                sys.stdout.flush()
+                break
+            elif cmd == "ping":
                 if vision_session is None:
-                    vision_session, npu_type = build_vitisai_session(
+                    vision_session, input_name, npu_type = build_vitisai_session(
                         vision_path, cache_dir, cache_key
                     )
                 resp = {
@@ -191,11 +199,26 @@ def main():
                 }
             elif cmd == "embed_filmstrip":
                 if vision_session is None:
-                    vision_session, npu_type = build_vitisai_session(
+                    vision_session, input_name, npu_type = build_vitisai_session(
                         vision_path, cache_dir, cache_key
                     )
-                emb = embed_filmstrip(vision_session, req["path"])
+                emb = embed_filmstrip(vision_session, input_name, req["path"])
                 resp = {"ok": True, "embedding": emb}
+            elif cmd == "embed_batch":
+                if vision_session is None:
+                    vision_session, input_name, npu_type = build_vitisai_session(
+                        vision_path, cache_dir, cache_key
+                    )
+                paths = req.get("paths", [])
+                embeddings = []
+                for p in paths:
+                    try:
+                        embeddings.append(
+                            {"path": p, "ok": True, "embedding": embed_filmstrip(vision_session, input_name, p)}
+                        )
+                    except Exception as item_exc:
+                        embeddings.append({"path": p, "ok": False, "error": str(item_exc)})
+                resp = {"ok": True, "results": embeddings}
             else:
                 resp = {"ok": False, "error": f"Unknown command: {cmd}"}
         except Exception as exc:
