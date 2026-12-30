@@ -605,3 +605,162 @@ pub struct RoughCutFeedbackRequest {
     pub signal: String, // "approve" | "reject" | "exported"
     pub note: Option<String>,
 }
+
+// ── 04 · Print: 4x6 Borderless Photo Staging & Export ──
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintPhotoCandidate {
+    pub file_path: String,
+    pub filename: String,
+    pub width: u32,
+    pub height: u32,
+    pub exif_orientation: u16,
+    pub dhash: String,
+    pub file_size: i64,
+    pub effective_dpi: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintTrayItem {
+    pub id: String,
+    pub file_path: String,
+    pub filename: String,
+    pub width: u32,
+    pub height: u32,
+    pub exif_orientation: u16,
+    pub dhash: String,
+    pub focal_x: f64,
+    pub focal_y: f64,
+    pub rotation_deg: i32,
+    pub fit_mode: String, // "fill" | "fit"
+    pub copies: i32,
+    pub sort_order: i32,
+    pub added_at: String,
+    #[serde(default)]
+    pub effective_dpi: u32,
+    #[serde(default)]
+    pub near_duplicate_names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintTrayPatch {
+    pub focal_x: Option<f64>,
+    pub focal_y: Option<f64>,
+    pub rotation_deg: Option<i32>,
+    pub fit_mode: Option<String>,
+    pub copies: Option<i32>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintBatchExportRequest {
+    pub output_dir: String,
+    pub batch_name: String,
+    pub export_pdf: bool,
+    pub export_jpegs: bool,
+    pub duplicate_jpeg_copies: bool,
+    pub auto_rotate_for_tray: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintBatchExportResult {
+    pub pdf_path: Option<String>,
+    pub jpegs_dir: Option<String>,
+    pub total_pages: usize,
+    pub unique_photos: usize,
+    pub jpeg_files_written: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterDeviceInfo {
+    pub name: String,
+    pub is_default: bool,
+    pub has_saved_preset: bool,
+    pub preset_summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterPresetResult {
+    pub printer_name: String,
+    pub saved: bool,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterOptionItem {
+    pub name: String,          // e.g. "ns0001:PhotographicGlossy" or "psk:NorthAmerica4x6"
+    pub display_name: String,  // e.g. "Photo paper (glossy)" or "North America 4x 6"
+    pub namespace_uri: String, // e.g. "http://schemas.microsoft.com/windows/2018/04/printing/printschemakeywords/Ipp"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterCapabilities {
+    pub printer_name: String,
+    pub media_types: Vec<PrinterOptionItem>,
+    pub paper_sizes: Vec<PrinterOptionItem>,
+    pub borderless_options: Vec<PrinterOptionItem>,
+    pub quality_options: Vec<PrinterOptionItem>,
+    pub default_glossy_media: String,
+    pub default_4x6_size: String,
+    pub default_borderless: String,
+    pub default_high_quality: String,
+    #[serde(default)]
+    pub from_cache: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintJobOptions {
+    #[serde(default)]
+    pub media_type: String, // PrintTicket Option name (e.g. "ns0001:PhotographicGlossy")
+    #[serde(default)]
+    pub media_type_ns: String, // Namespace URI for media_type prefix
+    #[serde(default)]
+    pub paper_size: String, // e.g. "psk:NorthAmerica4x6"
+    #[serde(default)]
+    pub paper_size_ns: String,
+    #[serde(default)]
+    pub borderless: String, // e.g. "psk:Borderless" | "psk:None"
+    #[serde(default)]
+    pub borderless_ns: String,
+    #[serde(default)]
+    pub output_quality: String, // e.g. "psk:High" | "psk:Normal"
+    #[serde(default)]
+    pub output_quality_ns: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifiedPrintSettings {
+    pub printer_name: String,
+    pub confirmed_media_type: String,
+    pub confirmed_paper_size: String,
+    pub confirmed_borderless: String,
+    pub confirmed_quality: String,
+    pub glossy_confirmed: bool,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativePrintResult {
+    pub printer_name: String,
+    pub pages_spooled: usize,
+    pub used_saved_preset: bool,
+    pub summary: String,
+    #[serde(default)]
+    pub confirmed_media_type: String,
+    #[serde(default)]
+    pub confirmed_paper_size: String,
+    #[serde(default)]
+    pub glossy_confirmed: bool,
+}

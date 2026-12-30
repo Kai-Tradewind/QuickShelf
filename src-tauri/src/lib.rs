@@ -6,9 +6,11 @@ mod editorial_agent;
 mod media;
 mod models;
 mod organizer;
+mod print_studio;
 mod quickstart;
 mod resolve;
 mod whisper_ai;
+mod win_print;
 
 use ai::AiEngine;
 use audio_ai::AudioAiEngine;
@@ -19,9 +21,11 @@ use models::{
     AudioMatchResponse, BrainstormChatRequest, BrainstormChatResponse, BrainstormRequest,
     BrainstormResponse, CacheClearResult, CleanupEmptyResult, ClipMetaPatch, ClipRecord,
     DriveRelinkResult, DryRunPlan, DuplicateGroup, EditorialMemoryRule, LibraryQuery,
-    LocalLlmStatus, MoveBatchSummary, OllamaPullResult, QuickstartRequest, QuickstartResult,
-    RemovableDriveInfo, ResolveExportRequest, ResolveExportResult, RoughCutFeedbackRequest,
-    ToolchainStatus,
+    LocalLlmStatus, MoveBatchSummary, NativePrintResult, OllamaPullResult,
+    PrintBatchExportRequest, PrintBatchExportResult, PrintJobOptions, PrintPhotoCandidate,
+    PrintTrayItem, PrintTrayPatch, PrinterCapabilities, PrinterDeviceInfo, PrinterPresetResult,
+    QuickstartRequest, QuickstartResult, RemovableDriveInfo, ResolveExportRequest,
+    ResolveExportResult, RoughCutFeedbackRequest, ToolchainStatus, VerifiedPrintSettings,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -1162,6 +1166,288 @@ async fn export_resolve_fcpxml(
     .map_err(|e| e.to_string())?
 }
 
+// ── 04 · Print: 4×6 Borderless Photo Staging & Export Commands ──
+
+#[tauri::command]
+async fn scan_print_folder(folder_path: String) -> Result<Vec<PrintPhotoCandidate>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        print_studio::scan_photo_folder(Path::new(&folder_path))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn list_print_tray(state: State<'_, AppState>) -> Result<Vec<PrintTrayItem>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let mut items = db.list_print_tray().map_err(|e| e.to_string())?;
+    print_studio::enrich_tray_items(&mut items);
+    Ok(items)
+}
+
+#[tauri::command]
+async fn add_to_print_tray(
+    state: State<'_, AppState>,
+    file_paths: Vec<String>,
+) -> Result<Vec<PrintTrayItem>, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let built = print_studio::build_tray_items_from_paths(&file_paths);
+        let db = db_arc.lock().map_err(|e| e.to_string())?;
+        let mut items = db
+            .upsert_print_tray_items(&built)
+            .map_err(|e| e.to_string())?;
+        print_studio::enrich_tray_items(&mut items);
+        Ok(items)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn update_print_tray_item(
+    state: State<'_, AppState>,
+    id: String,
+    patch: PrintTrayPatch,
+) -> Result<PrintTrayItem, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let _ = db
+        .update_print_tray_item(&id, &patch)
+        .map_err(|e| e.to_string())?;
+    let mut all = db.list_print_tray().map_err(|e| e.to_string())?;
+    print_studio::enrich_tray_items(&mut all);
+    all.into_iter()
+        .find(|i| i.id == id)
+        .ok_or_else(|| "Print tray item not found".to_string())
+}
+
+#[tauri::command]
+fn remove_from_print_tray(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.remove_from_print_tray(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_print_tray(state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.clear_print_tray().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn prepare_direct_print_sheets(
+    state: State<'_, AppState>,
+    auto_rotate_for_tray: bool,
+) -> Result<Vec<String>, String> {
+    let db_arc = Arc::clone(&state.db);
+    let cache_dir = state.cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let items = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            db.list_print_tray().map_err(|e| e.to_string())?
+        };
+        print_studio::prepare_direct_print_sheets(&items, &cache_dir, auto_rotate_for_tray)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn export_print_batch(
+    state: State<'_, AppState>,
+    req: PrintBatchExportRequest,
+) -> Result<PrintBatchExportResult, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let items = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            db.list_print_tray().map_err(|e| e.to_string())?
+        };
+        print_studio::export_print_batch(&items, &req)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn list_windows_printers(state: State<'_, AppState>) -> Result<Vec<PrinterDeviceInfo>, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let summaries = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            db.list_print_preset_summaries().unwrap_or_default()
+        };
+        let printers = win_print::list_windows_printers();
+        Ok(printers
+            .into_iter()
+            .map(|(name, is_default)| {
+                let preset_summary = summaries.get(&name).cloned().unwrap_or_default();
+                let has_saved_preset = !preset_summary.is_empty();
+                PrinterDeviceInfo {
+                    name,
+                    is_default,
+                    has_saved_preset,
+                    preset_summary,
+                }
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_printer_capabilities(
+    state: State<'_, AppState>,
+    printer_name: String,
+    force_refresh: bool,
+) -> Result<PrinterCapabilities, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        if !force_refresh {
+            let cached = {
+                let db = db_arc.lock().map_err(|e| e.to_string())?;
+                db.get_cached_printer_capabilities(&printer_name)
+                    .ok()
+                    .flatten()
+            };
+            if let Some(c) = cached {
+                return Ok(c);
+            }
+        }
+        let fresh = win_print::get_printer_capabilities(&printer_name)?;
+        if let Ok(db) = db_arc.lock() {
+            let _ = db.save_printer_capabilities(&fresh);
+        }
+        Ok(fresh)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn verify_printer_options(
+    state: State<'_, AppState>,
+    printer_name: String,
+    options: PrintJobOptions,
+) -> Result<VerifiedPrintSettings, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let caps = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            db.get_cached_printer_capabilities(&printer_name)
+                .ok()
+                .flatten()
+        };
+        win_print::verify_printer_options(&printer_name, &options, caps.as_ref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn configure_printer_preset(
+    state: State<'_, AppState>,
+    printer_name: String,
+    seed_options: Option<PrintJobOptions>,
+) -> Result<PrinterPresetResult, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (existing, caps) = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            let existing = db
+                .get_print_preset(&printer_name)
+                .ok()
+                .flatten()
+                .map(|(blob, _)| blob);
+            let caps = db
+                .get_cached_printer_capabilities(&printer_name)
+                .ok()
+                .flatten();
+            (existing, caps)
+        };
+        match win_print::configure_printer_preset(
+            &printer_name,
+            existing.as_deref(),
+            seed_options.as_ref(),
+            caps.as_ref(),
+        )? {
+            Some((blob, summary)) => {
+                let db = db_arc.lock().map_err(|e| e.to_string())?;
+                db.save_print_preset(&printer_name, &blob, &summary)
+                    .map_err(|e| e.to_string())?;
+                Ok(PrinterPresetResult {
+                    printer_name,
+                    saved: true,
+                    summary,
+                })
+            }
+            None => Ok(PrinterPresetResult {
+                printer_name,
+                saved: false,
+                summary: String::new(),
+            }),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn clear_printer_preset(state: State<'_, AppState>, printer_name: String) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    db.delete_print_preset(&printer_name)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn print_batch_native(
+    state: State<'_, AppState>,
+    printer_name: String,
+    auto_rotate_for_tray: bool,
+    options: Option<PrintJobOptions>,
+) -> Result<NativePrintResult, String> {
+    let db_arc = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (items, saved_blob, caps) = {
+            let db = db_arc.lock().map_err(|e| e.to_string())?;
+            let items = db.list_print_tray().map_err(|e| e.to_string())?;
+            let saved = db
+                .get_print_preset(&printer_name)
+                .ok()
+                .flatten()
+                .map(|(b, _)| b);
+            let caps = db
+                .get_cached_printer_capabilities(&printer_name)
+                .ok()
+                .flatten();
+            (items, saved, caps)
+        };
+        if items.is_empty() {
+            return Err("Your 4×6 Print Tray is empty.".to_string());
+        }
+        let pages = print_studio::render_tray_rgb_parallel(&items, auto_rotate_for_tray)?;
+        let (pages_spooled, used_saved_preset, verified) = win_print::spool_pages_to_printer(
+            &printer_name,
+            saved_blob.as_deref(),
+            options.as_ref(),
+            caps.as_ref(),
+            &pages,
+            "QuickShelf 4x6 Photo Batch",
+        )?;
+        Ok(NativePrintResult {
+            printer_name,
+            pages_spooled,
+            used_saved_preset,
+            summary: verified.summary,
+            confirmed_media_type: verified.confirmed_media_type,
+            confirmed_paper_size: verified.confirmed_paper_size,
+            glossy_confirmed: verified.glossy_confirmed,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn reveal_in_explorer(path: String) -> Result<(), String> {
     let trimmed = path.trim();
@@ -1285,6 +1571,20 @@ pub fn run() {
             list_removable_drives,
             run_project_quickstart,
             export_resolve_fcpxml,
+            scan_print_folder,
+            list_print_tray,
+            add_to_print_tray,
+            update_print_tray_item,
+            remove_from_print_tray,
+            clear_print_tray,
+            prepare_direct_print_sheets,
+            export_print_batch,
+            list_windows_printers,
+            get_printer_capabilities,
+            verify_printer_options,
+            configure_printer_preset,
+            clear_printer_preset,
+            print_batch_native,
             reveal_in_explorer,
         ])
         .run(tauri::generate_context!())

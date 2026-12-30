@@ -21,23 +21,30 @@ import {
   HardDrive,
   History,
   Mic,
+  Moon,
   Play,
+  Printer,
   Search,
   Settings,
   Sparkles,
   Square,
   Star,
+  Sun,
   Undo2,
   Wand2,
   XCircle,
 } from "lucide-react";
 import { api } from "./api";
+import { applyTheme, getStoredTheme, type ThemeMode } from "./theme";
 import { ClipCard } from "./components/ClipCard";
 import { ClipLightbox } from "./components/ClipLightbox";
 import { DryRunModal } from "./components/DryRunModal";
 
 const CreativeStudio = lazy(() =>
   import("./components/CreativeStudio").then((m) => ({ default: m.CreativeStudio }))
+);
+const PrintStudio = lazy(() =>
+  import("./components/PrintStudio").then((m) => ({ default: m.PrintStudio }))
 );
 import { QuickstartModal } from "./components/QuickstartModal";
 import { ResolveExportModal } from "./components/ResolveExportModal";
@@ -66,8 +73,15 @@ function isClipDud(c: ClipRecord): boolean {
   return c.status === "reject" || c.aiRole === "Dud";
 }
 
+function isPrintablePhotoClip(c: ClipRecord): boolean {
+  if (c.mediaType !== "graphic") return false;
+  return /\.(jpe?g|png|webp)$/i.test(c.originalFilename);
+}
+
 export function App() {
-  const [view, setView] = useState<"stage" | "library" | "studio">("stage");
+  const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
+  const [view, setView] = useState<"stage" | "library" | "studio" | "print">("stage");
+  const [printSheetCount, setPrintSheetCount] = useState(0);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [toolchain, setToolchain] = useState<ToolchainStatus | null>(null);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
@@ -127,24 +141,34 @@ export function App() {
   const [customTag, setCustomTag] = useState("");
   const [liveTargetPreview, setLiveTargetPreview] = useState<string | null>(null);
 
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === "dark" ? "light" : "dark";
+      applyTheme(next);
+      return next;
+    });
+  }, []);
+
   const notify = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3800);
   }, []);
 
   const refreshSystem = useCallback(async () => {
-    const [s, tc, lb, ai, projects] = await Promise.all([
+    const [s, tc, lb, ai, projects, tray] = await Promise.all([
       api.getSettings(),
       api.getToolchainStatus(),
       api.getLastBatch(),
       api.getAiStatus(),
       api.getDistinctProjects(),
+      api.listPrintTray().catch(() => []),
     ]);
     setSettings(s);
     setToolchain(tc);
     setLastBatch(lb);
     setAiStatus(ai);
     setExistingProjects(projects);
+    setPrintSheetCount(tray.reduce((sum, it) => sum + Math.max(1, it.copies), 0));
   }, []);
 
   useEffect(() => {
@@ -853,9 +877,9 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-obsidian text-bone">
+    <div className="qs-app-shell flex h-screen w-screen flex-col bg-obsidian text-bone">
       {/* Darkroom Monograph Top Navigation */}
-      <header className="flex h-13 shrink-0 items-center justify-between border-b border-[rgba(239,238,232,0.11)] bg-obsidian px-5">
+      <header className="flex h-13 shrink-0 items-center justify-between border-b border-bone/11 bg-obsidian px-5">
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2">
             <span
@@ -873,6 +897,7 @@ export function App() {
                 ["stage", "01", "Stage", "Ingest, preview, and sort folders"],
                 ["library", "02", "Library", "Search indexed footage, audio, and briefs"],
                 ["studio", "03", "Studio", "Local AI audio matcher and edit blueprints"],
+                ["print", "04", "Print", "Stage and print 4×6 borderless photo batches"],
               ] as const
             ).map(([key, num, label, tip]) => {
               const active = view === key;
@@ -891,6 +916,11 @@ export function App() {
                 >
                   <span className="font-mono text-[10px] text-ash">{num}</span>
                   <span>{label}</span>
+                  {key === "print" && printSheetCount > 0 && (
+                    <span className="rounded-[2px] bg-raised px-1 py-0.5 font-mono text-[9px] text-bone tabular">
+                      {printSheetCount}
+                    </span>
+                  )}
                   {active && (
                     <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-crimson" />
                   )}
@@ -905,7 +935,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setShowQuickstart(true)}
-            className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-surface px-2.5 py-1.5 text-xs text-bone hover:border-[rgba(239,238,232,0.3)] transition-colors"
+            className="flex items-center gap-1.5 rounded-[3px] border border-bone/14 bg-surface px-2.5 py-1.5 text-xs text-bone hover:border-bone/30 transition-colors"
             title="Create project folders and safely copy media from an SD card"
           >
             <HardDrive className="h-3.5 w-3.5 text-stone" />
@@ -916,7 +946,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setShowResolveExport(true)}
-              className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-surface px-2.5 py-1.5 text-xs text-bone hover:border-[rgba(239,238,232,0.3)] transition-colors"
+              className="flex items-center gap-1.5 rounded-[3px] border border-bone/14 bg-surface px-2.5 py-1.5 text-xs text-bone hover:border-bone/30 transition-colors"
               title="Export selected or visible clips as a DaVinci Resolve .fcpxml timeline"
             >
               <Clapperboard className="h-3.5 w-3.5 text-stone" />
@@ -924,7 +954,7 @@ export function App() {
             </button>
           )}
 
-          <span className="mx-1 h-4 w-px bg-[rgba(239,238,232,0.12)]" />
+          <span className="mx-1 h-4 w-px bg-bone/12" />
 
           <button
             type="button"
@@ -950,7 +980,7 @@ export function App() {
             <button
               type="button"
               onClick={handleUndo}
-              className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] px-2.5 py-1.5 font-mono text-[11px] text-bone hover:bg-surface transition-colors tabular"
+              className="flex items-center gap-1.5 rounded-[3px] border border-bone/14 px-2.5 py-1.5 font-mono text-[11px] text-bone hover:bg-surface transition-colors tabular"
               title="Revert the most recent file move batch"
             >
               <Undo2 className="h-3.5 w-3.5 text-stone" />
@@ -960,8 +990,26 @@ export function App() {
 
           <button
             type="button"
+            onClick={toggleTheme}
+            className="flex items-center gap-1.5 rounded-[3px] border border-bone/14 px-2 py-1.5 text-xs text-stone hover:border-bone/28 hover:text-bone transition-colors"
+            title={
+              theme === "dark"
+                ? "Switch to Light Mode (Archival Paper)"
+                : "Switch to Dark Mode (Darkroom)"
+            }
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            {theme === "dark" ? (
+              <Sun className="h-3.5 w-3.5" />
+            ) : (
+              <Moon className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowSettings(true)}
-            className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] px-2.5 py-1.5 text-xs text-stone hover:border-[rgba(239,238,232,0.28)] hover:text-bone transition-colors"
+            className="flex items-center gap-1.5 rounded-[3px] border border-bone/14 px-2.5 py-1.5 text-xs text-stone hover:border-bone/28 hover:text-bone transition-colors"
             title="Folder templates, C-Log3 LUT, Local AI, and Ollama settings"
           >
             <Settings className="h-3.5 w-3.5" />
@@ -1010,7 +1058,7 @@ export function App() {
                     type="button"
                     disabled={scanning}
                     onClick={handlePickSourceFolder}
-                    className="flex items-center gap-2 rounded-[3px] bg-bone px-4 py-2 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-40 transition-colors"
+                    className="flex items-center gap-2 rounded-[3px] bg-bone px-4 py-2 text-xs font-medium text-obsidian hover:opacity-90 disabled:opacity-40 transition-colors"
                   >
                     <FolderPlus className="h-3.5 w-3.5" />
                     {scanning ? "Scanning Folder" : "Select Source Folder"}
@@ -1018,7 +1066,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setShowQuickstart(true)}
-                    className="flex items-center gap-2 rounded-[3px] border border-[rgba(239,238,232,0.16)] bg-surface px-4 py-2 text-xs text-bone hover:border-[rgba(239,238,232,0.32)] transition-colors"
+                    className="flex items-center gap-2 rounded-[3px] border border-bone/16 bg-surface px-4 py-2 text-xs text-bone hover:border-bone/32 transition-colors"
                   >
                     <HardDrive className="h-3.5 w-3.5 text-stone" />
                     Quickstart / SD Offload
@@ -1045,7 +1093,7 @@ export function App() {
                   ].map(([num, title, desc]) => (
                     <div
                       key={num}
-                      className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-surface p-3.5 space-y-1"
+                      className="rounded-[3px] border border-bone/9 bg-surface p-3.5 space-y-1"
                     >
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-[10px] text-crimson">{num}</span>
@@ -1059,12 +1107,12 @@ export function App() {
             ) : (
               <>
                 {/* Top Folder & AI Assist Toolbar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(239,238,232,0.10)] bg-surface px-5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-bone/10 bg-surface px-5 py-2.5 text-xs">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <button
                       type="button"
                       onClick={handlePickSourceFolder}
-                      className="shrink-0 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-obsidian px-2.5 py-1 text-bone hover:border-[rgba(239,238,232,0.3)] transition-colors"
+                      className="shrink-0 rounded-[3px] border border-bone/14 bg-obsidian px-2.5 py-1 text-bone hover:border-bone/30 transition-colors"
                     >
                       Change Folder
                     </button>
@@ -1072,7 +1120,7 @@ export function App() {
                       type="button"
                       onClick={handleCleanupEmptyFolders}
                       title="Safely remove empty subdirectories left behind after moving files"
-                      className="flex shrink-0 items-center gap-1 rounded-[3px] border border-[rgba(239,238,232,0.12)] px-2 py-1 text-stone hover:border-[rgba(239,238,232,0.26)] hover:text-bone transition-colors"
+                      className="flex shrink-0 items-center gap-1 rounded-[3px] border border-bone/12 px-2 py-1 text-stone hover:border-bone/26 hover:text-bone transition-colors"
                     >
                       <FolderMinus className="h-3.5 w-3.5" />
                       Clean Empty
@@ -1105,7 +1153,7 @@ export function App() {
                         type="button"
                         onClick={() => handleAnalyzeClips(stagedClips)}
                         title="Run local CLIP (video), CLAP + BPM (audio), and brief extraction"
-                        className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.16)] bg-raised px-2.5 py-1 text-bone hover:border-bone/40 transition-colors"
+                        className="flex items-center gap-1.5 rounded-[3px] border border-bone/16 bg-raised px-2.5 py-1 text-bone hover:border-bone/40 transition-colors"
                       >
                         <Sparkles className="h-3 w-3 text-crimson" />
                         {stageUnanalyzedCount > 0
@@ -1117,7 +1165,7 @@ export function App() {
                     <select
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as SortKey)}
-                      className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2 py-1 font-mono text-[11px] text-stone focus:outline-none"
+                      className="rounded-[3px] border border-bone/12 bg-obsidian px-2 py-1 font-mono text-[11px] text-stone focus:outline-none"
                     >
                       <option value="filename">Sort: Filename</option>
                       <option value="date">Sort: Shoot Date</option>
@@ -1130,7 +1178,7 @@ export function App() {
                       type="button"
                       onClick={() => setCompactGrid((v) => !v)}
                       title={compactGrid ? "Switch to standard grid" : "Switch to compact contact sheet"}
-                      className="rounded-[3px] border border-[rgba(239,238,232,0.12)] p-1 text-stone hover:border-[rgba(239,238,232,0.26)] hover:text-bone transition-colors"
+                      className="rounded-[3px] border border-bone/12 p-1 text-stone hover:border-bone/26 hover:text-bone transition-colors"
                     >
                       {compactGrid ? (
                         <Grid2x2 className="h-3.5 w-3.5" />
@@ -1142,7 +1190,7 @@ export function App() {
                 </div>
 
                 {/* Stage Triage Tabs */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(239,238,232,0.08)] bg-obsidian px-5 py-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-bone/8 bg-obsidian px-5 py-2 text-[11px]">
                   <div className="flex flex-wrap items-center gap-1">
                     {(
                       [
@@ -1238,11 +1286,26 @@ export function App() {
               onNotify={notify}
             />
           </Suspense>
+        ) : view === "print" ? (
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center bg-obsidian font-mono text-xs text-ash">
+                Loading 4×6 Print Studio...
+              </div>
+            }
+          >
+            <PrintStudio
+              defaultExportDir={settings?.destinationRoot || ""}
+              onTrayCountChange={setPrintSheetCount}
+              onReveal={(p) => api.revealInExplorer(p)}
+              onNotify={notify}
+            />
+          </Suspense>
         ) : (
           /* Library View — Clean 2-Tier Search & Contextual Filters */
           <main className="flex flex-1 flex-col overflow-hidden">
             {/* Row 1: Search & Mode */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(239,238,232,0.09)] bg-surface px-5 py-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-bone/9 bg-surface px-5 py-3 text-xs">
               <div className="flex flex-1 flex-wrap items-center gap-2 min-w-64">
                 <div className="relative flex-1 min-w-56 max-w-md">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ash" />
@@ -1257,12 +1320,12 @@ export function App() {
                           : 'Describe visual or sound: "golden hour portrait", "rain ambience"'
                         : "Search filename, project, tags, spoken quote, brief, date"
                     }
-                    className="w-full rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-obsidian pl-8 pr-3 py-1.5 text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
+                    className="w-full rounded-[3px] border border-bone/14 bg-obsidian pl-8 pr-3 py-1.5 text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
                   />
                 </div>
 
                 {/* Explicit Search Mode Toggle */}
-                <div className="flex items-center rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian p-0.5">
+                <div className="flex items-center rounded-[3px] border border-bone/12 bg-obsidian p-0.5">
                   <button
                     type="button"
                     onClick={() => setSemanticMode(false)}
@@ -1303,7 +1366,7 @@ export function App() {
                     type="button"
                     disabled={analyzingProgress !== null}
                     onClick={() => handleAnalyzeClips(libraryClips)}
-                    className="rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-raised px-2.5 py-1.5 text-bone hover:border-bone/35 disabled:opacity-50 transition-colors"
+                    className="rounded-[3px] border border-bone/14 bg-raised px-2.5 py-1.5 text-bone hover:border-bone/35 disabled:opacity-50 transition-colors"
                   >
                     {analyzingProgress
                       ? `Indexing ${analyzingProgress.done}/${analyzingProgress.total}`
@@ -1318,7 +1381,7 @@ export function App() {
                   className={`rounded-[3px] border px-2.5 py-1.5 transition-colors ${
                     offlineLibraryCount > 0
                       ? "border-crimson/50 bg-crimson/10 text-bone"
-                      : "border-[rgba(239,238,232,0.12)] text-stone hover:border-[rgba(239,238,232,0.26)] hover:text-bone"
+                      : "border-bone/12 text-stone hover:border-bone/26 hover:text-bone"
                   }`}
                 >
                   {offlineLibraryCount > 0
@@ -1333,11 +1396,11 @@ export function App() {
             </div>
 
             {/* Row 2: Contextual Filters */}
-            <div className="flex flex-wrap items-center gap-2 border-b border-[rgba(239,238,232,0.08)] bg-obsidian px-5 py-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 border-b border-bone/8 bg-obsidian px-5 py-2 text-[11px]">
               <select
                 value={filterMediaType}
                 onChange={(e) => setFilterMediaType(e.target.value)}
-                className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                className="rounded-[3px] border border-bone/12 bg-surface px-2.5 py-1 text-bone focus:outline-none"
               >
                 <option value="all">Media: All</option>
                 <option value="video">Media: Video</option>
@@ -1348,7 +1411,7 @@ export function App() {
               <select
                 value={filterRole}
                 onChange={(e) => setFilterRole(e.target.value)}
-                className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                className="rounded-[3px] border border-bone/12 bg-surface px-2.5 py-1 text-bone focus:outline-none"
               >
                 <option value="all">Role: All</option>
                 <option value="A-Roll">A-Roll</option>
@@ -1363,7 +1426,7 @@ export function App() {
               <select
                 value={filterBucket}
                 onChange={(e) => setFilterBucket(e.target.value)}
-                className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                className="rounded-[3px] border border-bone/12 bg-surface px-2.5 py-1 text-bone focus:outline-none"
               >
                 <option value="all">Bucket: All</option>
                 <option value="client">Client Projects</option>
@@ -1377,7 +1440,7 @@ export function App() {
                   <select
                     value={filterOrientation}
                     onChange={(e) => setFilterOrientation(e.target.value)}
-                    className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                    className="rounded-[3px] border border-bone/12 bg-surface px-2.5 py-1 text-bone focus:outline-none"
                   >
                     <option value="all">Frame: All</option>
                     <option value="horizontal">16:9 Landscape</option>
@@ -1387,7 +1450,7 @@ export function App() {
                   <select
                     value={filterFps}
                     onChange={(e) => setFilterFps(e.target.value)}
-                    className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                    className="rounded-[3px] border border-bone/12 bg-surface px-2.5 py-1 text-bone focus:outline-none"
                   >
                     <option value="all">FPS: All</option>
                     <option value="24">24p Cinema</option>
@@ -1401,7 +1464,7 @@ export function App() {
                 <select
                   value={filterBpm}
                   onChange={(e) => setFilterBpm(e.target.value)}
-                  className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                  className="rounded-[3px] border border-bone/12 bg-surface px-2.5 py-1 text-bone focus:outline-none"
                 >
                   <option value="all">Tempo: Any BPM</option>
                   <option value="slow">&lt;95 Slow</option>
@@ -1413,7 +1476,7 @@ export function App() {
               <select
                 value={filterMinRating}
                 onChange={(e) => setFilterMinRating(Number(e.target.value))}
-                className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface px-2.5 py-1 text-bone focus:outline-none"
+                className="rounded-[3px] border border-bone/12 bg-surface px-2.5 py-1 text-bone focus:outline-none"
               >
                 <option value={0}>Selects: Any ★</option>
                 <option value={3}>3+ ★</option>
@@ -1475,10 +1538,10 @@ export function App() {
 
         {/* Classified Right Inspector — Clear Separation: Routing vs Selects vs AI Assist */}
         {showInspector && (
-          <aside className="flex w-80 shrink-0 flex-col border-l border-[rgba(239,238,232,0.11)] bg-surface">
+          <aside className="flex w-80 shrink-0 flex-col border-l border-bone/11 bg-surface">
             <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
               {/* Selection Header */}
-              <div className="flex items-center justify-between gap-2 border-b border-[rgba(239,238,232,0.08)] pb-3">
+              <div className="flex items-center justify-between gap-2 border-b border-bone/8 pb-3">
                 <div className="min-w-0">
                   <span className="block font-mono text-[10px] text-ash">
                     {selectedClips.length === 0
@@ -1501,7 +1564,7 @@ export function App() {
                       type="button"
                       onClick={() => setLightboxClipId(primaryClip.id)}
                       title="Inspect & Play (Space)"
-                      className="rounded-[3px] border border-[rgba(239,238,232,0.12)] p-1.5 text-stone hover:border-[rgba(239,238,232,0.28)] hover:text-bone transition-colors"
+                      className="rounded-[3px] border border-bone/12 p-1.5 text-stone hover:border-bone/28 hover:text-bone transition-colors"
                     >
                       <Play className="h-3.5 w-3.5" />
                     </button>
@@ -1517,7 +1580,7 @@ export function App() {
                       className={`rounded-[3px] border p-1.5 transition-colors ${
                         isClipDud(primaryClip)
                           ? "border-crimson/50 bg-crimson/15 text-crimson"
-                          : "border-[rgba(239,238,232,0.12)] text-stone hover:text-crimson"
+                          : "border-bone/12 text-stone hover:text-crimson"
                       }`}
                     >
                       <XCircle className="h-3.5 w-3.5" />
@@ -1554,7 +1617,7 @@ export function App() {
                             className={`rounded-[3px] border py-1.5 text-xs transition-colors ${
                               primaryClip.bucket === b
                                 ? "border-bone bg-bone text-obsidian font-medium"
-                                : "border-[rgba(239,238,232,0.12)] bg-obsidian text-stone hover:border-[rgba(239,238,232,0.26)] hover:text-bone"
+                                : "border-bone/12 bg-obsidian text-stone hover:border-bone/26 hover:text-bone"
                             }`}
                           >
                             {label}
@@ -1585,7 +1648,7 @@ export function App() {
                               className={`rounded-[3px] border py-1 text-[11px] transition-colors ${
                                 primaryClip.socialFormat === fmt
                                   ? "border-bone/50 bg-raised text-bone font-medium"
-                                  : "border-[rgba(239,238,232,0.10)] bg-obsidian text-ash hover:text-bone"
+                                  : "border-bone/10 bg-obsidian text-ash hover:text-bone"
                               }`}
                             >
                               {fmt.replace("_", " ")}
@@ -1620,7 +1683,7 @@ export function App() {
                               ? "Cinematic_Whooshes"
                               : "Tokyo_Vlog"
                         }
-                        className="w-full rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-obsidian px-2.5 py-1.5 text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
+                        className="w-full rounded-[3px] border border-bone/14 bg-obsidian px-2.5 py-1.5 text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
                       />
                       <datalist id="existing-projects-list">
                         {existingProjects.map((p) => (
@@ -1669,7 +1732,7 @@ export function App() {
                                 className={`flex items-center justify-center gap-1.5 rounded-[3px] border py-1.5 text-[11px] transition-colors ${
                                   active
                                     ? "border-bone/60 bg-raised text-bone font-medium"
-                                    : "border-[rgba(239,238,232,0.10)] bg-obsidian text-stone hover:border-[rgba(239,238,232,0.24)] hover:text-bone"
+                                    : "border-bone/10 bg-obsidian text-stone hover:border-bone/24 hover:text-bone"
                                 }`}
                               >
                                 <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
@@ -1682,7 +1745,7 @@ export function App() {
                     )}
 
                     {/* Live Target Path Readout */}
-                    <div className="rounded-[3px] border border-[rgba(239,238,232,0.10)] bg-obsidian px-2.5 py-2 space-y-1">
+                    <div className="rounded-[3px] border border-bone/10 bg-obsidian px-2.5 py-2 space-y-1">
                       <span className="block font-mono text-[10px] text-ash">
                         Destination Path Preview
                       </span>
@@ -1696,7 +1759,7 @@ export function App() {
                   </section>
 
                   {/* SECTION 2: SELECTS & TAGS */}
-                  <section className="space-y-3 border-t border-[rgba(239,238,232,0.08)] pt-4">
+                  <section className="space-y-3 border-t border-bone/8 pt-4">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-medium text-bone">2 · Selects &amp; Tags</span>
                       <span className="font-mono text-[10px] text-ash">4–5★ = Hero</span>
@@ -1739,7 +1802,7 @@ export function App() {
                                   ? "border-bone/60 bg-raised text-bone"
                                   : state === "some"
                                     ? "border-dashed border-stone bg-obsidian text-stone"
-                                    : "border-[rgba(239,238,232,0.10)] bg-obsidian text-ash hover:text-bone"
+                                    : "border-bone/10 bg-obsidian text-ash hover:text-bone"
                               }`}
                             >
                               {tag}
@@ -1758,20 +1821,20 @@ export function App() {
                           }
                         }}
                         placeholder="Add custom tag and press Enter"
-                        className="w-full rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2.5 py-1 text-[11px] text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
+                        className="w-full rounded-[3px] border border-bone/12 bg-obsidian px-2.5 py-1 text-[11px] text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
                       />
                     </div>
                   </section>
 
                   {/* SECTION 3: LOCAL AI ASSIST (Non-destructive) */}
-                  <section className="space-y-2.5 border-t border-[rgba(239,238,232,0.08)] pt-4">
+                  <section className="space-y-2.5 border-t border-bone/8 pt-4">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-medium text-bone">3 · Local AI Assist</span>
                       <span className="font-mono text-[10px] text-ash">Non-destructive</span>
                     </div>
 
                     {primaryClip.aiAnalyzed && (
-                      <div className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-obsidian p-2.5 space-y-2">
+                      <div className="rounded-[3px] border border-bone/9 bg-obsidian p-2.5 space-y-2">
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="flex items-center gap-1.5 text-stone">
                             <Sparkles className="h-3 w-3 text-crimson" />
@@ -1806,7 +1869,7 @@ export function App() {
                     {(primaryClip.mediaType === "video" ||
                       primaryClip.mediaType === "audio" ||
                       primaryClip.mediaType === "doc") && (
-                      <div className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-obsidian p-2.5 space-y-1.5">
+                      <div className="rounded-[3px] border border-bone/9 bg-obsidian p-2.5 space-y-1.5">
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="flex items-center gap-1.5 text-stone">
                             <Mic className="h-3 w-3 text-ash" />
@@ -1834,10 +1897,37 @@ export function App() {
                       </div>
                     )}
 
+                    {selectedClips.some(isPrintablePhotoClip) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const paths = selectedClips
+                            .filter(isPrintablePhotoClip)
+                            .map((c) => c.currentPath);
+                          try {
+                            const updated = await api.addToPrintTray(paths);
+                            setPrintSheetCount(
+                              updated.reduce((s, it) => s + Math.max(1, it.copies), 0)
+                            );
+                            notify(
+                              `Added ${paths.length} photo${paths.length === 1 ? "" : "s"} to 4×6 Print Tray`
+                            );
+                            setView("print");
+                          } catch (e) {
+                            notify(String(e));
+                          }
+                        }}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-[3px] border border-bone/16 bg-obsidian py-1.5 text-[11px] text-bone hover:border-bone/40 transition-colors"
+                      >
+                        <Printer className="h-3 w-3 text-crimson" />
+                        Send to 4×6 Print Tray ({selectedClips.filter(isPrintablePhotoClip).length})
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => setView("studio")}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-raised py-1.5 text-[11px] text-bone hover:border-bone/40 transition-colors"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-[3px] border border-bone/14 bg-raised py-1.5 text-[11px] text-bone hover:border-bone/40 transition-colors"
                     >
                       <Wand2 className="h-3 w-3 text-crimson" />
                       Open Selection in Creative Studio
@@ -1848,7 +1938,7 @@ export function App() {
             </div>
 
             {view === "stage" && (
-              <div className="border-t border-[rgba(239,238,232,0.11)] bg-obsidian p-4 space-y-2">
+              <div className="border-t border-bone/11 bg-obsidian p-4 space-y-2">
                 <div className="flex items-center justify-between font-mono text-[10px] text-ash tabular">
                   <span>{stageReadyCount} ready to move</span>
                   <span>{stageCounts.unassigned} unassigned</span>
@@ -1856,7 +1946,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={handlePreviewDryRun}
-                  className="flex w-full items-center justify-center gap-2 rounded-[3px] bg-bone py-2 text-xs font-medium text-obsidian hover:bg-white transition-colors"
+                  className="flex w-full items-center justify-center gap-2 rounded-[3px] bg-bone py-2 text-xs font-medium text-obsidian hover:opacity-90 transition-colors"
                 >
                   <FolderTree className="h-3.5 w-3.5" />
                   Preview Folder Tree
@@ -2013,7 +2103,7 @@ export function App() {
 
       {/* Subtle Studio Toast */}
       {toast && (
-        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-[3px] border border-[rgba(239,238,232,0.18)] bg-surface px-4 py-2 text-xs text-bone shadow-lg">
+        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-[3px] border border-bone/18 bg-surface px-4 py-2 text-xs text-bone shadow-lg">
           {toast}
         </div>
       )}

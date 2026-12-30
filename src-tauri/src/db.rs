@@ -1,5 +1,6 @@
 use crate::models::{
     AppSettings, ClipMetaPatch, ClipRecord, EditorialMemoryRule, LibraryQuery, MoveBatchSummary,
+    PrintTrayItem, PrintTrayPatch, PrinterCapabilities,
 };
 use chrono::Utc;
 use rusqlite::{params, Connection, Result};
@@ -123,8 +124,39 @@ impl Database {
                 updated_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS print_tray_items (
+                id TEXT PRIMARY KEY,
+                file_path TEXT NOT NULL UNIQUE,
+                filename TEXT NOT NULL,
+                width INTEGER NOT NULL DEFAULT 0,
+                height INTEGER NOT NULL DEFAULT 0,
+                exif_orientation INTEGER NOT NULL DEFAULT 1,
+                dhash TEXT NOT NULL DEFAULT '',
+                focal_x REAL NOT NULL DEFAULT 0.5,
+                focal_y REAL NOT NULL DEFAULT 0.5,
+                rotation_deg INTEGER NOT NULL DEFAULT 0,
+                fit_mode TEXT NOT NULL DEFAULT 'fill',
+                copies INTEGER NOT NULL DEFAULT 1,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                added_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS print_presets (
+                printer_name TEXT PRIMARY KEY,
+                devmode_blob BLOB NOT NULL,
+                summary TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS printer_capabilities_cache (
+                printer_name TEXT PRIMARY KEY,
+                caps_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_clip_feedback_clip_id ON clip_feedback(clip_id);
             CREATE INDEX IF NOT EXISTS idx_editorial_memory_scope ON editorial_memory(scope, enabled);
+            CREATE INDEX IF NOT EXISTS idx_print_tray_sort ON print_tray_items(sort_order, added_at);
             ",
         )?;
 
@@ -338,6 +370,257 @@ impl Database {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
         Ok(rows.flatten().collect())
+    }
+
+    // ── 04 · Print Tray CRUD ──
+
+    pub fn list_print_tray(&self) -> Result<Vec<PrintTrayItem>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, file_path, filename, width, height, exif_orientation, dhash,
+                    focal_x, focal_y, rotation_deg, fit_mode, copies, sort_order, added_at
+             FROM print_tray_items
+             ORDER BY sort_order ASC, added_at ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(PrintTrayItem {
+                id: row.get(0)?,
+                file_path: row.get(1)?,
+                filename: row.get(2)?,
+                width: row.get::<_, i64>(3)?.max(0) as u32,
+                height: row.get::<_, i64>(4)?.max(0) as u32,
+                exif_orientation: row.get::<_, i64>(5)?.clamp(1, 8) as u16,
+                dhash: row.get(6)?,
+                focal_x: row.get(7)?,
+                focal_y: row.get(8)?,
+                rotation_deg: row.get(9)?,
+                fit_mode: row.get(10)?,
+                copies: row.get::<_, i32>(11)?.clamp(1, 99),
+                sort_order: row.get(12)?,
+                added_at: row.get(13)?,
+                effective_dpi: 0,
+                near_duplicate_names: Vec::new(),
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn upsert_print_tray_items(&self, items: &[PrintTrayItem]) -> Result<Vec<PrintTrayItem>> {
+        if items.is_empty() {
+            return self.list_print_tray();
+        }
+        let max_order: i32 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(sort_order), -1) FROM print_tray_items",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(-1);
+
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let res = (|| -> Result<()> {
+            for (idx, item) in items.iter().enumerate() {
+                let next_order = max_order + 1 + idx as i32;
+                self.conn.execute(
+                    "INSERT INTO print_tray_items (
+                        id, file_path, filename, width, height, exif_orientation, dhash,
+                        focal_x, focal_y, rotation_deg, fit_mode, copies, sort_order, added_at
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                     ON CONFLICT(file_path) DO UPDATE SET
+                        width = excluded.width,
+                        height = excluded.height,
+                        exif_orientation = excluded.exif_orientation,
+                        dhash = excluded.dhash",
+                    params![
+                        item.id,
+                        item.file_path,
+                        item.filename,
+                        item.width as i64,
+                        item.height as i64,
+                        item.exif_orientation as i64,
+                        item.dhash,
+                        item.focal_x.clamp(0.0, 1.0),
+                        item.focal_y.clamp(0.0, 1.0),
+                        item.rotation_deg.rem_euclid(360),
+                        if item.fit_mode == "fit" { "fit" } else { "fill" },
+                        item.copies.clamp(1, 99),
+                        next_order,
+                        item.added_at,
+                    ],
+                )?;
+            }
+            Ok(())
+        })();
+        match res {
+            Ok(()) => {
+                self.conn.execute_batch("COMMIT")?;
+                self.list_print_tray()
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
+    }
+
+    pub fn update_print_tray_item(&self, id: &str, patch: &PrintTrayPatch) -> Result<PrintTrayItem> {
+        let mut cur = self.conn.query_row(
+            "SELECT id, file_path, filename, width, height, exif_orientation, dhash,
+                    focal_x, focal_y, rotation_deg, fit_mode, copies, sort_order, added_at
+             FROM print_tray_items WHERE id = ?1",
+            params![id],
+            |row| {
+                Ok(PrintTrayItem {
+                    id: row.get(0)?,
+                    file_path: row.get(1)?,
+                    filename: row.get(2)?,
+                    width: row.get::<_, i64>(3)?.max(0) as u32,
+                    height: row.get::<_, i64>(4)?.max(0) as u32,
+                    exif_orientation: row.get::<_, i64>(5)?.clamp(1, 8) as u16,
+                    dhash: row.get(6)?,
+                    focal_x: row.get(7)?,
+                    focal_y: row.get(8)?,
+                    rotation_deg: row.get(9)?,
+                    fit_mode: row.get(10)?,
+                    copies: row.get::<_, i32>(11)?.clamp(1, 99),
+                    sort_order: row.get(12)?,
+                    added_at: row.get(13)?,
+                    effective_dpi: 0,
+                    near_duplicate_names: Vec::new(),
+                })
+            },
+        )?;
+
+        if let Some(fx) = patch.focal_x {
+            cur.focal_x = fx.clamp(0.0, 1.0);
+        }
+        if let Some(fy) = patch.focal_y {
+            cur.focal_y = fy.clamp(0.0, 1.0);
+        }
+        if let Some(rot) = patch.rotation_deg {
+            cur.rotation_deg = (rot.rem_euclid(360) / 90) * 90;
+        }
+        if let Some(ref fm) = patch.fit_mode {
+            cur.fit_mode = if fm == "fit" {
+                "fit".to_string()
+            } else {
+                "fill".to_string()
+            };
+        }
+        if let Some(cp) = patch.copies {
+            cur.copies = cp.clamp(1, 99);
+        }
+        if let Some(ord) = patch.sort_order {
+            cur.sort_order = ord;
+        }
+
+        self.conn.execute(
+            "UPDATE print_tray_items
+             SET focal_x = ?2, focal_y = ?3, rotation_deg = ?4, fit_mode = ?5, copies = ?6, sort_order = ?7
+             WHERE id = ?1",
+            params![
+                cur.id,
+                cur.focal_x,
+                cur.focal_y,
+                cur.rotation_deg,
+                cur.fit_mode,
+                cur.copies,
+                cur.sort_order,
+            ],
+        )?;
+        Ok(cur)
+    }
+
+    pub fn remove_from_print_tray(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM print_tray_items WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn clear_print_tray(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM print_tray_items", [])?;
+        Ok(())
+    }
+
+    pub fn save_print_preset(
+        &self,
+        printer_name: &str,
+        devmode_blob: &[u8],
+        summary: &str,
+    ) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO print_presets (printer_name, devmode_blob, summary, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(printer_name) DO UPDATE SET
+                devmode_blob = excluded.devmode_blob,
+                summary = excluded.summary,
+                updated_at = excluded.updated_at",
+            params![printer_name, devmode_blob, summary, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_print_preset(&self, printer_name: &str) -> Result<Option<(Vec<u8>, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT devmode_blob, summary FROM print_presets WHERE printer_name = ?1",
+        )?;
+        let mut rows = stmt.query(params![printer_name])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some((row.get(0)?, row.get(1)?)))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn list_print_preset_summaries(&self) -> Result<HashMap<String, String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT printer_name, summary FROM print_presets")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn delete_print_preset(&self, printer_name: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM print_presets WHERE printer_name = ?1",
+            params![printer_name],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_printer_capabilities(&self, caps: &PrinterCapabilities) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        let json = serde_json::to_string(caps).unwrap_or_else(|_| "{}".to_string());
+        self.conn.execute(
+            "INSERT INTO printer_capabilities_cache (printer_name, caps_json, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(printer_name) DO UPDATE SET
+                caps_json = excluded.caps_json,
+                updated_at = excluded.updated_at",
+            params![caps.printer_name, json, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_cached_printer_capabilities(
+        &self,
+        printer_name: &str,
+    ) -> Result<Option<PrinterCapabilities>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT caps_json FROM printer_capabilities_cache WHERE printer_name = ?1",
+        )?;
+        let mut rows = stmt.query(params![printer_name])?;
+        if let Some(row) = rows.next()? {
+            let json: String = row.get(0)?;
+            if let Ok(mut caps) = serde_json::from_str::<PrinterCapabilities>(&json) {
+                caps.from_cache = true;
+                return Ok(Some(caps));
+            }
+        }
+        Ok(None)
     }
 
     pub fn get_known_paths(&self) -> Result<std::collections::HashMap<String, i64>> {

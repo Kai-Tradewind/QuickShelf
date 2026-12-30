@@ -166,7 +166,7 @@ export function ClipLightbox({
     >
       {/* Monitor Top Spec Bar */}
       <div
-        className="flex h-13 items-center justify-between border-b border-[rgba(239,238,232,0.11)] px-5"
+        className="flex h-13 items-center justify-between border-b border-bone/11 px-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 min-w-0">
@@ -193,7 +193,7 @@ export function ClipLightbox({
           <button
             type="button"
             onClick={() => onReveal(clip.currentPath)}
-            className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] px-2.5 py-1 text-xs text-stone hover:border-[rgba(239,238,232,0.28)] hover:text-bone transition-colors"
+            className="flex items-center gap-1.5 rounded-[3px] border border-bone/14 px-2.5 py-1 text-xs text-stone hover:border-bone/28 hover:text-bone transition-colors"
           >
             <FolderOpen className="h-3.5 w-3.5" />
             Reveal File
@@ -218,7 +218,7 @@ export function ClipLightbox({
             type="button"
             onClick={onPrev}
             title="Previous clip (Left Arrow)"
-            className="absolute left-4 z-10 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-surface/90 p-2 text-stone hover:border-[rgba(239,238,232,0.3)] hover:text-bone transition-colors"
+            className="absolute left-4 z-10 rounded-[3px] border border-bone/14 bg-surface/90 p-2 text-stone hover:border-bone/30 hover:text-bone transition-colors"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -237,10 +237,10 @@ export function ClipLightbox({
                 autoPlay
                 loop
                 playsInline
-                className="max-h-full max-w-full rounded-[3px] bg-black outline-none border border-[rgba(239,238,232,0.10)]"
+                className="max-h-full max-w-full rounded-[3px] bg-black outline-none border border-bone/10"
               />
             ) : (
-              <div className="relative flex aspect-video w-full max-w-3xl flex-col items-center justify-center overflow-hidden rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-surface">
+              <div className="relative flex aspect-video w-full max-w-3xl flex-col items-center justify-center overflow-hidden rounded-[3px] border border-bone/12 bg-surface">
                 {stripUrl && (
                   <div
                     className="absolute inset-0 bg-no-repeat bg-cover opacity-45"
@@ -251,7 +251,7 @@ export function ClipLightbox({
                     }}
                   />
                 )}
-                <div className="relative z-10 flex flex-col items-center gap-2 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-obsidian/90 px-4 py-3 text-xs text-bone">
+                <div className="relative z-10 flex flex-col items-center gap-2 rounded-[3px] border border-bone/14 bg-obsidian/90 px-4 py-3 text-xs text-bone">
                   {loadingProxy ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin text-stone" />
@@ -264,8 +264,8 @@ export function ClipLightbox({
               </div>
             )
           ) : clip.mediaType === "audio" ? (
-            <div className="flex w-full max-w-xl flex-col items-center gap-5 rounded-[4px] border border-[rgba(239,238,232,0.12)] bg-surface p-8">
-              <div className="flex h-14 w-14 items-center justify-center rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-raised text-bone">
+            <div className="flex w-full max-w-xl flex-col items-center gap-5 rounded-[4px] border border-bone/12 bg-surface p-8">
+              <div className="flex h-14 w-14 items-center justify-center rounded-[3px] border border-bone/14 bg-raised text-bone">
                 <Music className="h-6 w-6" />
               </div>
               <div className="text-center space-y-1">
@@ -283,7 +283,7 @@ export function ClipLightbox({
               </div>
               {clip.waveformPeaks && clip.waveformPeaks.length > 0 && (
                 <div
-                  className="flex h-16 w-full items-end gap-[3px] rounded-[3px] border border-[rgba(239,238,232,0.10)] bg-obsidian px-3 py-2 cursor-pointer"
+                  className="flex h-16 w-full items-end gap-[3px] rounded-[3px] border border-bone/10 bg-obsidian px-3 py-2 cursor-pointer"
                   title="Click anywhere on waveform to seek"
                   onClick={(e) => {
                     const el = mediaRef.current;
@@ -317,17 +317,17 @@ export function ClipLightbox({
             <img
               src={directUrl}
               alt={clip.originalFilename}
-              className="max-h-full max-w-full rounded-[3px] object-contain border border-[rgba(239,238,232,0.10)]"
+              className="max-h-full max-w-full rounded-[3px] object-contain border border-bone/10"
             />
           ) : (
-            <div className="flex max-w-2xl flex-col items-center gap-3 rounded-[4px] border border-[rgba(239,238,232,0.12)] bg-surface p-8 text-stone">
+            <div className="flex max-w-2xl flex-col items-center gap-3 rounded-[4px] border border-bone/12 bg-surface p-8 text-stone">
               <FileText className="h-9 w-9 text-ash" />
               <p className="text-sm font-medium text-bone">{clip.originalFilename}</p>
               <p className="font-mono text-xs text-ash">
                 {clip.mediaType.toUpperCase()} · {formatBytes(clip.fileSize)}
               </p>
               {clip.transcript && (
-                <div className="mt-2 max-h-56 w-full overflow-y-auto rounded-[3px] border border-[rgba(239,238,232,0.10)] bg-obsidian p-3 text-left text-xs text-bone/90 leading-relaxed">
+                <div className="mt-2 max-h-56 w-full overflow-y-auto rounded-[3px] border border-bone/10 bg-obsidian p-3 text-left text-xs text-bone/90 leading-relaxed">
                   {clip.transcript}
                 </div>
               )}
@@ -340,7 +340,7 @@ export function ClipLightbox({
             type="button"
             onClick={onNext}
             title="Next clip (Right Arrow)"
-            className="absolute right-4 z-10 rounded-[3px] border border-[rgba(239,238,232,0.14)] bg-surface/90 p-2 text-stone hover:border-[rgba(239,238,232,0.3)] hover:text-bone transition-colors"
+            className="absolute right-4 z-10 rounded-[3px] border border-bone/14 bg-surface/90 p-2 text-stone hover:border-bone/30 hover:text-bone transition-colors"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
@@ -349,7 +349,7 @@ export function ClipLightbox({
 
       {/* Bottom Culling & Routing Dock */}
       <div
-        className="border-t border-[rgba(239,238,232,0.11)] bg-surface px-6 py-3.5"
+        className="border-t border-bone/11 bg-surface px-6 py-3.5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 text-xs">
@@ -357,7 +357,7 @@ export function ClipLightbox({
           {(clip.mediaType === "video" || clip.mediaType === "audio") && (
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-ash">Role</span>
-              <div className="flex items-center gap-1 rounded-[3px] border border-[rgba(239,238,232,0.11)] bg-obsidian p-0.5">
+              <div className="flex items-center gap-1 rounded-[3px] border border-bone/11 bg-obsidian p-0.5">
                 {roleOptions.map((role) => {
                   const active = role === "Dud" ? isDud : !isDud && clip.aiRole === role;
                   return (
@@ -374,7 +374,7 @@ export function ClipLightbox({
                         active
                           ? role === "Dud"
                             ? "bg-crimson/20 text-bone border border-crimson/50"
-                            : "bg-raised text-bone border border-[rgba(239,238,232,0.25)]"
+                            : "bg-raised text-bone border border-bone/25"
                           : "border border-transparent text-stone hover:text-bone"
                       }`}
                     >
@@ -398,7 +398,7 @@ export function ClipLightbox({
                   className={`rounded-[3px] border px-2.5 py-1 capitalize transition-colors ${
                     clip.bucket === b
                       ? "border-bone bg-bone text-obsidian font-medium"
-                      : "border-[rgba(239,238,232,0.12)] text-stone hover:text-bone"
+                      : "border-bone/12 text-stone hover:text-bone"
                   }`}
                 >
                   {b}
@@ -445,7 +445,7 @@ export function ClipLightbox({
                   setTranscribing(false);
                 }
               }}
-              className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.14)] px-2.5 py-1 text-xs text-stone hover:border-[rgba(239,238,232,0.28)] hover:text-bone disabled:opacity-40 transition-colors"
+              className="flex items-center gap-1.5 rounded-[3px] border border-bone/14 px-2.5 py-1 text-xs text-stone hover:border-bone/28 hover:text-bone disabled:opacity-40 transition-colors"
             >
               {transcribing ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -462,13 +462,13 @@ export function ClipLightbox({
         </div>
 
         {clip.transcript && clip.mediaType !== "doc" && (
-          <div className="mx-auto mt-2.5 max-w-5xl rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-obsidian px-3 py-1.5 text-[11px] text-bone/90">
+          <div className="mx-auto mt-2.5 max-w-5xl rounded-[3px] border border-bone/9 bg-obsidian px-3 py-1.5 text-[11px] text-bone/90">
             <span className="mr-1.5 font-mono text-ash">Speech</span>
             {clip.transcript}
           </div>
         )}
 
-        <div className="mx-auto mt-2.5 flex max-w-5xl items-center justify-between gap-4 border-t border-[rgba(239,238,232,0.08)] pt-2 text-[11px] text-ash">
+        <div className="mx-auto mt-2.5 flex max-w-5xl items-center justify-between gap-4 border-t border-bone/8 pt-2 text-[11px] text-ash">
           <span className="truncate font-mono">
             {targetPreview
               ? `Destination: ${targetPreview}`

@@ -160,8 +160,8 @@ export function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
-      <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
-        <div className="flex shrink-0 items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+      <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-[4px] border border-bone/14 bg-surface shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-bone/10 px-5 py-4">
           <div>
             <span className="block font-mono text-[10px] text-ash">Workspace Configuration</span>
             <h2 className="font-display text-2xl leading-none text-bone">Settings</h2>
@@ -753,11 +753,11 @@ export function SettingsModal({
           </div>
         </div>
 
-        <div className="flex shrink-0 justify-end gap-2 border-t border-[rgba(239,238,232,0.10)] bg-obsidian px-5 py-3.5">
+        <div className="flex shrink-0 justify-end gap-2 border-t border-bone/10 bg-obsidian px-5 py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-[3px] border border-[rgba(239,238,232,0.14)] px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
+            className="rounded-[3px] border border-bone/14 px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
           >
             Cancel
           </button>
@@ -765,7 +765,7 @@ export function SettingsModal({
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-40 transition-colors"
+            className="rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:opacity-90 disabled:opacity-40 transition-colors"
           >
             {saving ? "Saving" : "Save Settings"}
           </button>

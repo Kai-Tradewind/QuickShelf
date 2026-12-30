@@ -407,3 +407,122 @@ export interface RoughCutFeedbackRequest {
   signal: "approve" | "reject" | "exported";
   note?: string | null;
 }
+
+export interface PrintPhotoCandidate {
+  filePath: string;
+  filename: string;
+  width: number;
+  height: number;
+  exifOrientation: number;
+  dhash: string;
+  fileSize: number;
+  effectiveDpi: number;
+}
+
+export interface PrintTrayItem {
+  id: string;
+  filePath: string;
+  filename: string;
+  width: number;
+  height: number;
+  exifOrientation: number;
+  dhash: string;
+  focalX: number;
+  focalY: number;
+  rotationDeg: number;
+  fitMode: "fill" | "fit" | string;
+  copies: number;
+  sortOrder: number;
+  addedAt: string;
+  effectiveDpi: number;
+  nearDuplicateNames: string[];
+}
+
+export interface PrintTrayPatch {
+  focalX?: number;
+  focalY?: number;
+  rotationDeg?: number;
+  fitMode?: "fill" | "fit";
+  copies?: number;
+  sortOrder?: number;
+}
+
+export interface PrintBatchExportRequest {
+  outputDir: string;
+  batchName: string;
+  exportPdf: boolean;
+  exportJpegs: boolean;
+  duplicateJpegCopies: boolean;
+  autoRotateForTray: boolean;
+}
+
+export interface PrintBatchExportResult {
+  pdfPath: string | null;
+  jpegsDir: string | null;
+  totalPages: number;
+  uniquePhotos: number;
+  jpegFilesWritten: number;
+}
+
+export interface PrinterDeviceInfo {
+  name: string;
+  isDefault: boolean;
+  hasSavedPreset: boolean;
+  presetSummary: string;
+}
+
+export interface PrinterPresetResult {
+  printerName: string;
+  saved: boolean;
+  summary: string;
+}
+
+export interface PrinterOptionItem {
+  name: string;
+  displayName: string;
+  namespaceUri: string;
+}
+
+export interface PrinterCapabilities {
+  printerName: string;
+  mediaTypes: PrinterOptionItem[];
+  paperSizes: PrinterOptionItem[];
+  borderlessOptions: PrinterOptionItem[];
+  qualityOptions: PrinterOptionItem[];
+  defaultGlossyMedia: string;
+  default4x6Size: string;
+  defaultBorderless: string;
+  defaultHighQuality: string;
+  fromCache: boolean;
+}
+
+export interface PrintJobOptions {
+  mediaType: string;
+  mediaTypeNs: string;
+  paperSize: string;
+  paperSizeNs: string;
+  borderless: string;
+  borderlessNs: string;
+  outputQuality: string;
+  outputQualityNs: string;
+}
+
+export interface VerifiedPrintSettings {
+  printerName: string;
+  confirmedMediaType: string;
+  confirmedPaperSize: string;
+  confirmedBorderless: string;
+  confirmedQuality: string;
+  glossyConfirmed: boolean;
+  summary: string;
+}
+
+export interface NativePrintResult {
+  printerName: string;
+  pagesSpooled: number;
+  usedSavedPreset: boolean;
+  summary: string;
+  confirmedMediaType?: string;
+  confirmedPaperSize?: string;
+  glossyConfirmed?: boolean;
+}

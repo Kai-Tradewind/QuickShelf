@@ -154,7 +154,7 @@ export function ClipCard({
       className={`group relative flex flex-col rounded-[3px] border transition-colors duration-150 cursor-pointer select-none overflow-hidden ${
         selected
           ? "border-bone/75 bg-raised"
-          : "border-[rgba(239,238,232,0.10)] bg-surface hover:border-[rgba(239,238,232,0.24)] hover:bg-[#161619]"
+          : "border-bone/12 bg-surface hover:border-bone/25 hover:bg-raised"
       } ${isDud ? "opacity-55 hover:opacity-85" : ""}`}
     >
       {/* Subtle cinema selection tally bar */}
@@ -187,7 +187,7 @@ export function ClipCard({
             </div>
           )
         ) : clip.mediaType === "audio" ? (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 px-4 bg-[#0f0f11]">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 px-4 bg-obsidian">
             <audio
               ref={audioRef}
               src={directAssetUrl}
@@ -201,7 +201,7 @@ export function ClipCard({
               className={`flex h-9 w-9 items-center justify-center rounded-[3px] border transition-colors ${
                 audioPlaying
                   ? "border-bone bg-bone text-obsidian"
-                  : "border-[rgba(239,238,232,0.18)] bg-surface text-bone hover:border-bone/50"
+                  : "border-bone/18 bg-surface text-bone hover:border-bone/50"
               }`}
             >
               {audioPlaying ? (
@@ -241,7 +241,7 @@ export function ClipCard({
             className="h-full w-full object-cover"
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#0f0f11] text-ash">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-obsidian text-ash">
             {clip.mediaType === "lut" ? (
               <Palette className="h-4 w-4 text-stone" />
             ) : clip.mediaType === "project" ? (
@@ -263,7 +263,7 @@ export function ClipCard({
               Offline
             </span>
           ) : displayRole ? (
-            <span className="flex items-center gap-1.5 rounded-[2px] bg-obsidian/82 px-1.5 py-0.5 font-mono text-[10px] text-bone border border-[rgba(239,238,232,0.12)]">
+            <span className="flex items-center gap-1.5 rounded-[2px] bg-obsidian/82 px-1.5 py-0.5 font-mono text-[10px] text-bone border border-bone/12">
               <span className={`h-1.5 w-1.5 rounded-full ${roleDotColor(displayRole)}`} />
               {displayRole.replace("_", " ")}
             </span>
@@ -294,7 +294,7 @@ export function ClipCard({
                 onOpenLightbox(clip);
               }}
               title="Inspect & Play (Space)"
-              className="rounded-[2px] bg-obsidian/90 border border-[rgba(239,238,232,0.18)] p-1.5 text-bone hover:bg-bone hover:text-obsidian transition-colors"
+              className="rounded-[2px] bg-obsidian/90 border border-bone/18 p-1.5 text-bone hover:bg-bone hover:text-obsidian transition-colors"
             >
               <Play className="h-3 w-3 fill-current" />
             </button>
@@ -307,7 +307,7 @@ export function ClipCard({
                 onQuickToggleDud(clip);
               }}
               title={isDud ? "Restore clip" : "Quarantine as Dud (D)"}
-              className={`rounded-[2px] bg-obsidian/90 border border-[rgba(239,238,232,0.18)] p-1.5 transition-colors ${
+              className={`rounded-[2px] bg-obsidian/90 border border-bone/18 p-1.5 transition-colors ${
                 isDud ? "text-crimson border-crimson/50" : "text-stone hover:text-crimson"
               }`}
             >
@@ -328,7 +328,7 @@ export function ClipCard({
       </div>
 
       {/* Contact-Sheet Metadata Footer */}
-      <div className="flex flex-col gap-1 px-2.5 py-2 border-t border-[rgba(239,238,232,0.07)]">
+      <div className="flex flex-col gap-1 px-2.5 py-2 border-t border-bone/7">
         <div className="flex items-center justify-between gap-2">
           <span
             className="truncate text-xs font-medium text-bone"
@@ -376,7 +376,7 @@ export function ClipCard({
               </span>
             )}
             {clip.projectOrTopic && (
-              <span className="truncate rounded-[2px] bg-raised px-1.5 py-0.5 text-bone/85 border border-[rgba(239,238,232,0.08)]">
+              <span className="truncate rounded-[2px] bg-raised px-1.5 py-0.5 text-bone/85 border border-bone/8">
                 {clip.projectOrTopic}
               </span>
             )}

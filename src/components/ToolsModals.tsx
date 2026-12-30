@@ -56,8 +56,8 @@ export function MoveHistoryModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
-      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col rounded-[4px] border border-bone/14 bg-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-bone/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <History className="h-4 w-4 text-crimson" />
             <div>
@@ -173,8 +173,8 @@ export function DuplicatesModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
-      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+      <div className="flex max-h-[82vh] w-full max-w-2xl flex-col rounded-[4px] border border-bone/14 bg-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-bone/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <CopyCheck className="h-4 w-4 text-crimson" />
             <div>
@@ -305,8 +305,8 @@ export function DriveRelinkModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
-      <div className="w-full max-w-md rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+      <div className="w-full max-w-md rounded-[4px] border border-bone/14 bg-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-bone/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <HardDrive className="h-4 w-4 text-crimson" />
             <div>
@@ -378,7 +378,7 @@ export function DriveRelinkModal({
             type="button"
             disabled={running}
             onClick={handleRelink}
-            className="rounded-md bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
+            className="rounded-md bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:opacity-90 disabled:opacity-40"
           >
             {running ? "Relinking..." : "Relink Paths"}
           </button>

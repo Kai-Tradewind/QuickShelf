@@ -38,7 +38,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-obsidian p-6 text-bone">
-        <div className="w-full max-w-md rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface p-6 shadow-2xl space-y-4">
+        <div className="w-full max-w-md rounded-[4px] border border-bone/14 bg-surface p-6 shadow-2xl space-y-4">
           <div>
             <span className="block font-mono text-[10px] uppercase tracking-wider text-crimson">
               Workspace Recovery
@@ -50,7 +50,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             workspace to recover cleanly.
           </p>
           {this.state.errorMessage && (
-            <pre className="max-h-28 overflow-auto rounded-[3px] border border-[rgba(239,238,232,0.10)] bg-obsidian p-2.5 font-mono text-[11px] text-ash whitespace-pre-wrap">
+            <pre className="max-h-28 overflow-auto rounded-[3px] border border-bone/10 bg-obsidian p-2.5 font-mono text-[11px] text-ash whitespace-pre-wrap">
               {this.state.errorMessage}
             </pre>
           )}
@@ -58,7 +58,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={this.handleReload}
-              className="rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:bg-white transition-colors"
+              className="rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:opacity-90 transition-colors"
             >
               Reload QuickShelf
             </button>

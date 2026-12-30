@@ -82,8 +82,8 @@ export function ResolveExportModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
-      <div className="w-full max-w-md rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+      <div className="w-full max-w-md rounded-[4px] border border-bone/14 bg-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-bone/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <Clapperboard className="h-4 w-4 text-crimson" />
             <div>
@@ -226,11 +226,11 @@ export function ResolveExportModal({
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-[rgba(239,238,232,0.10)] bg-obsidian px-5 py-3.5">
+        <div className="flex justify-end gap-2 border-t border-bone/10 bg-obsidian px-5 py-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-[3px] border border-[rgba(239,238,232,0.14)] px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
+            className="rounded-[3px] border border-bone/14 px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
           >
             {result ? "Done" : "Cancel"}
           </button>

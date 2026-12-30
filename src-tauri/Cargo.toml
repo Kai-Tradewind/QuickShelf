@@ -29,3 +29,19 @@ tokenizers = { version = "0.21", default-features = false, features = ["fancy-re
 ureq = "2"
 rustfft = "6"
 flate2 = "1"
+
+# Compile image decoding & 24MP downscaling codecs at full -O3 SIMD speed even in `tauri dev`
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3

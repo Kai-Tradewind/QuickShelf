@@ -124,8 +124,8 @@ export function QuickstartModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
-      <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
-        <div className="flex shrink-0 items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+      <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-[4px] border border-bone/14 bg-surface shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-bone/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <FolderPlus className="h-4 w-4 text-crimson" />
             <div>
@@ -307,7 +307,7 @@ export function QuickstartModal({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center justify-between border-t border-[rgba(239,238,232,0.10)] bg-obsidian px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-between border-t border-bone/10 bg-obsidian px-5 py-3.5">
           <span className="font-mono text-[10px] text-ash truncate max-w-xs">
             Root: {destinationRoot || "Not set"}
           </span>
@@ -315,7 +315,7 @@ export function QuickstartModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-[3px] border border-[rgba(239,238,232,0.14)] px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
+              className="rounded-[3px] border border-bone/14 px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
             >
               Cancel
             </button>
@@ -323,7 +323,7 @@ export function QuickstartModal({
               type="button"
               disabled={running}
               onClick={handleRun}
-              className="flex items-center gap-1.5 rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-40 transition-colors"
+              className="flex items-center gap-1.5 rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:opacity-90 disabled:opacity-40 transition-colors"
             >
               {running && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {running

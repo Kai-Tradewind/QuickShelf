@@ -121,7 +121,7 @@ function AudioMatchRow({
 }) {
   const isPlaying = playingId === rec.clip.id;
   return (
-    <div className="flex items-center justify-between gap-3 rounded-[3px] border border-[rgba(239,238,232,0.10)] bg-surface px-3 py-2.5 text-xs hover:border-[rgba(239,238,232,0.24)] transition-colors">
+    <div className="flex items-center justify-between gap-3 rounded-[3px] border border-bone/10 bg-surface px-3 py-2.5 text-xs hover:border-bone/24 transition-colors">
       <div className="flex items-center gap-2.5 min-w-0">
         <button
           type="button"
@@ -129,7 +129,7 @@ function AudioMatchRow({
           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] border transition-colors ${
             isPlaying
               ? "border-bone bg-bone text-obsidian"
-              : "border-[rgba(239,238,232,0.16)] bg-obsidian text-bone hover:border-bone/50"
+              : "border-bone/16 bg-obsidian text-bone hover:border-bone/50"
           }`}
           title={isPlaying ? "Pause" : "Audition"}
         >
@@ -142,7 +142,7 @@ function AudioMatchRow({
               {rec.clip.originalFilename}
             </span>
             {rec.clip.bpm > 0 && (
-              <span className="shrink-0 rounded-[2px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-1.5 py-0.5 font-mono text-[10px] text-stone tabular">
+              <span className="shrink-0 rounded-[2px] border border-bone/12 bg-obsidian px-1.5 py-0.5 font-mono text-[10px] text-stone tabular">
                 {rec.clip.bpm} BPM
               </span>
             )}
@@ -499,7 +499,7 @@ export function CreativeStudio({
   return (
     <main className="flex flex-1 overflow-hidden bg-obsidian">
       {/* Left Creative Brief & Agent Control Rail */}
-      <aside className="flex w-88 shrink-0 flex-col border-r border-[rgba(239,238,232,0.11)] bg-surface">
+      <aside className="flex w-88 shrink-0 flex-col border-r border-bone/11 bg-surface">
         <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
           <div className="space-y-1">
             <span className="font-mono text-[10px] text-ash">03 · Agentic Editorial Desk</span>
@@ -511,7 +511,7 @@ export function CreativeStudio({
           </div>
 
           {/* 4-Mode Switcher */}
-          <div className="grid grid-cols-2 gap-1 rounded-[3px] border border-[rgba(239,238,232,0.11)] bg-obsidian p-0.5">
+          <div className="grid grid-cols-2 gap-1 rounded-[3px] border border-bone/11 bg-obsidian p-0.5">
             {(
               [
                 ["agent", "Rough Cut Agent"],
@@ -538,7 +538,7 @@ export function CreativeStudio({
           {mode !== "memory" && (
             <>
               {/* 1 · Source Material */}
-              <div className="space-y-2 border-t border-[rgba(239,238,232,0.08)] pt-4">
+              <div className="space-y-2 border-t border-bone/8 pt-4">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-medium text-bone">1 · Footage Context</label>
                   <span className="font-mono text-[10px] text-ash">Source clips</span>
@@ -550,7 +550,7 @@ export function CreativeStudio({
                     className={`rounded-[3px] border py-1.5 text-xs transition-colors ${
                       scope === "project"
                         ? "border-bone/60 bg-raised text-bone font-medium"
-                        : "border-[rgba(239,238,232,0.11)] text-stone hover:text-bone"
+                        : "border-bone/11 text-stone hover:text-bone"
                     }`}
                   >
                     Whole Project
@@ -562,7 +562,7 @@ export function CreativeStudio({
                     className={`rounded-[3px] border py-1.5 text-xs transition-colors disabled:opacity-40 ${
                       scope === "selected"
                         ? "border-bone/60 bg-raised text-bone font-medium"
-                        : "border-[rgba(239,238,232,0.11)] text-stone hover:text-bone"
+                        : "border-bone/11 text-stone hover:text-bone"
                     }`}
                   >
                     Selected ({selectedClips.length})
@@ -573,7 +573,7 @@ export function CreativeStudio({
                   <select
                     value={selectedProject}
                     onChange={(e) => setSelectedProject(e.target.value)}
-                    className="w-full rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2.5 py-1.5 text-bone focus:outline-none"
+                    className="w-full rounded-[3px] border border-bone/12 bg-obsidian px-2.5 py-1.5 text-bone focus:outline-none"
                   >
                     <option value="">All Recent Library Media</option>
                     {existingProjects.map((p) => (
@@ -587,7 +587,7 @@ export function CreativeStudio({
 
               {/* 2 · Format & Target Runtime */}
               {(mode === "agent" || mode === "blueprint") && (
-                <div className="space-y-2.5 border-t border-[rgba(239,238,232,0.08)] pt-4">
+                <div className="space-y-2.5 border-t border-bone/8 pt-4">
                   <label className="block text-[11px] font-medium text-bone">
                     2 · Edit Structure
                   </label>
@@ -600,7 +600,7 @@ export function CreativeStudio({
                         className={`w-full rounded-[3px] border px-2.5 py-1.5 text-left transition-colors ${
                           editStyle === st.value
                             ? "border-bone/50 bg-raised text-bone"
-                            : "border-[rgba(239,238,232,0.09)] bg-obsidian text-stone hover:border-[rgba(239,238,232,0.2)] hover:text-bone"
+                            : "border-bone/9 bg-obsidian text-stone hover:border-bone/20 hover:text-bone"
                         }`}
                       >
                         <div className="font-medium">{st.label}</div>
@@ -626,7 +626,7 @@ export function CreativeStudio({
                             className={`rounded-[2px] border py-1 font-mono text-[10px] transition-colors ${
                               targetDurationSec === p.sec
                                 ? "border-bone/60 bg-raised text-bone"
-                                : "border-[rgba(239,238,232,0.10)] bg-obsidian text-ash hover:text-bone"
+                                : "border-bone/10 bg-obsidian text-ash hover:text-bone"
                             }`}
                           >
                             {p.label}
@@ -639,7 +639,7 @@ export function CreativeStudio({
               )}
 
               {/* 3 · Creative Direction */}
-              <div className="space-y-2 border-t border-[rgba(239,238,232,0.08)] pt-4">
+              <div className="space-y-2 border-t border-bone/8 pt-4">
                 <label className="block text-[11px] font-medium text-bone">
                   {mode === "audio" ? "2 · Sound & Mood Direction" : "3 · Creative Brief"}
                 </label>
@@ -648,7 +648,7 @@ export function CreativeStudio({
                   value={creativeGoal}
                   onChange={(e) => setCreativeGoal(e.target.value)}
                   placeholder='e.g. "Warm year-end recap: open on team energy, anchor with keynote quotes, build into 60p celebration montage"'
-                  className="w-full rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2.5 py-2 text-bone placeholder-ash focus:border-bone/45 focus:outline-none resize-none"
+                  className="w-full rounded-[3px] border border-bone/12 bg-obsidian px-2.5 py-2 text-bone placeholder-ash focus:border-bone/45 focus:outline-none resize-none"
                 />
                 <div className="flex flex-wrap gap-1">
                   {VIBE_PRESETS.map((preset) => (
@@ -656,7 +656,7 @@ export function CreativeStudio({
                       key={preset}
                       type="button"
                       onClick={() => setCreativeGoal(preset)}
-                      className="truncate max-w-full rounded-[2px] border border-[rgba(239,238,232,0.10)] bg-obsidian px-2 py-0.5 text-[10px] text-stone hover:border-[rgba(239,238,232,0.24)] hover:text-bone transition-colors"
+                      className="truncate max-w-full rounded-[2px] border border-bone/10 bg-obsidian px-2 py-0.5 text-[10px] text-stone hover:border-bone/24 hover:text-bone transition-colors"
                     >
                       {preset}
                     </button>
@@ -674,7 +674,7 @@ export function CreativeStudio({
                     value={targetBpm}
                     onChange={(e) => setTargetBpm(e.target.value)}
                     placeholder="Auto from footage & vibe (e.g. 120)"
-                    className="w-full rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2.5 py-1.5 font-mono text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
+                    className="w-full rounded-[3px] border border-bone/12 bg-obsidian px-2.5 py-1.5 font-mono text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
                   />
                 </div>
               ) : (
@@ -689,12 +689,12 @@ export function CreativeStudio({
                         value={userQuestion}
                         onChange={(e) => setUserQuestion(e.target.value)}
                         placeholder='e.g. "How should I bridge the interview into party B-Roll?"'
-                        className="w-full rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2.5 py-1.5 text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
+                        className="w-full rounded-[3px] border border-bone/12 bg-obsidian px-2.5 py-1.5 text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
                       />
                     </div>
                   )}
 
-                  <label className="flex items-center justify-between rounded-[3px] border border-[rgba(239,238,232,0.11)] bg-obsidian px-3 py-2.5 cursor-pointer">
+                  <label className="flex items-center justify-between rounded-[3px] border border-bone/11 bg-obsidian px-3 py-2.5 cursor-pointer">
                     <div className="min-w-0 pr-2">
                       <div className="flex items-center gap-1.5 text-[11px] font-medium text-bone">
                         <span
@@ -725,7 +725,7 @@ export function CreativeStudio({
           )}
 
           {mode === "memory" && (
-            <div className="space-y-3 border-t border-[rgba(239,238,232,0.08)] pt-4">
+            <div className="space-y-3 border-t border-bone/8 pt-4">
               <div className="space-y-1">
                 <span className="text-[11px] font-medium text-bone">Add Editorial Style Rule</span>
                 <p className="text-[10px] text-ash leading-relaxed">
@@ -738,7 +738,7 @@ export function CreativeStudio({
                 <select
                   value={newRuleScope}
                   onChange={(e) => setNewRuleScope(e.target.value)}
-                  className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2 py-1.5 text-[11px] text-bone focus:outline-none"
+                  className="rounded-[3px] border border-bone/12 bg-obsidian px-2 py-1.5 text-[11px] text-bone focus:outline-none"
                 >
                   <option value="global">Scope: Global</option>
                   {existingProjects.map((p) => (
@@ -750,7 +750,7 @@ export function CreativeStudio({
                 <select
                   value={newRuleCategory}
                   onChange={(e) => setNewRuleCategory(e.target.value)}
-                  className="rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2 py-1.5 text-[11px] text-bone focus:outline-none"
+                  className="rounded-[3px] border border-bone/12 bg-obsidian px-2 py-1.5 text-[11px] text-bone focus:outline-none"
                 >
                   <option value="pacing">Pacing</option>
                   <option value="story">Story</option>
@@ -764,14 +764,14 @@ export function CreativeStudio({
                 value={newRuleText}
                 onChange={(e) => setNewRuleText(e.target.value)}
                 placeholder='e.g. "Keep Reels hooks under 2.5s and always conform 60p B-Roll to 40%"'
-                className="w-full rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2.5 py-2 text-bone placeholder-ash focus:border-bone/45 focus:outline-none resize-none"
+                className="w-full rounded-[3px] border border-bone/12 bg-obsidian px-2.5 py-2 text-bone placeholder-ash focus:border-bone/45 focus:outline-none resize-none"
               />
 
               <button
                 type="button"
                 disabled={!newRuleText.trim()}
                 onClick={handleAddMemoryRule}
-                className="flex w-full items-center justify-center gap-1.5 rounded-[3px] bg-bone py-2 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-40 transition-colors"
+                className="flex w-full items-center justify-center gap-1.5 rounded-[3px] bg-bone py-2 text-xs font-medium text-obsidian hover:opacity-90 disabled:opacity-40 transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Save Style Rule
@@ -781,7 +781,7 @@ export function CreativeStudio({
         </div>
 
         {mode !== "memory" && (
-          <div className="border-t border-[rgba(239,238,232,0.11)] p-4">
+          <div className="border-t border-bone/11 p-4">
             <button
               type="button"
               disabled={loading}
@@ -792,7 +792,7 @@ export function CreativeStudio({
                     ? handleRunBlueprint
                     : handleRunAudioMatch
               }
-              className="flex w-full items-center justify-center gap-2 rounded-[3px] bg-bone py-2 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-50 transition-colors"
+              className="flex w-full items-center justify-center gap-2 rounded-[3px] bg-bone py-2 text-xs font-medium text-obsidian hover:opacity-90 disabled:opacity-50 transition-colors"
             >
               {loading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -854,7 +854,7 @@ export function CreativeStudio({
                 ].map(([tag, title, desc]) => (
                   <div
                     key={tag}
-                    className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-surface p-3.5 space-y-1"
+                    className="rounded-[3px] border border-bone/9 bg-surface p-3.5 space-y-1"
                   >
                     <span className="font-mono text-[10px] text-crimson">{tag}</span>
                     <div className="font-medium text-bone">{title}</div>
@@ -866,16 +866,16 @@ export function CreativeStudio({
           ) : (
             <div className="mx-auto max-w-4xl space-y-5 text-xs">
               {/* Summary & Primary Resolve Export Strip */}
-              <div className="flex flex-wrap items-start justify-between gap-4 rounded-[4px] border border-[rgba(239,238,232,0.12)] bg-surface p-4">
+              <div className="flex flex-wrap items-start justify-between gap-4 rounded-[4px] border border-bone/12 bg-surface p-4">
                 <div className="space-y-2 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-[2px] bg-bone px-2 py-0.5 text-[11px] font-medium text-obsidian">
                       {agentResult.moodProfile}
                     </span>
-                    <span className="rounded-[2px] border border-[rgba(239,238,232,0.16)] bg-obsidian px-2 py-0.5 font-mono text-[11px] text-bone tabular">
+                    <span className="rounded-[2px] border border-bone/16 bg-obsidian px-2 py-0.5 font-mono text-[11px] text-bone tabular">
                       {liveRoughCutSec.toFixed(1)}s / {targetDurationSec}s target
                     </span>
-                    <span className="rounded-[2px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-2 py-0.5 font-mono text-[11px] text-stone tabular">
+                    <span className="rounded-[2px] border border-bone/12 bg-obsidian px-2 py-0.5 font-mono text-[11px] text-stone tabular">
                       {agentResult.targetBpm}
                     </span>
                   </div>
@@ -899,7 +899,7 @@ export function CreativeStudio({
                 {agentResult.hardwarePlan.map((line, i) => (
                   <span
                     key={i}
-                    className="flex items-center gap-1.5 rounded-[2px] border border-[rgba(239,238,232,0.10)] bg-surface px-2 py-1 font-mono text-[10px] text-stone"
+                    className="flex items-center gap-1.5 rounded-[2px] border border-bone/10 bg-surface px-2 py-1 font-mono text-[10px] text-stone"
                   >
                     <Cpu className="h-3 w-3 text-ash shrink-0" />
                     {line}
@@ -908,7 +908,7 @@ export function CreativeStudio({
               </div>
 
               {/* Collapsible Transparent Agent Reasoning Trace */}
-              <div className="rounded-[4px] border border-[rgba(239,238,232,0.10)] bg-surface overflow-hidden">
+              <div className="rounded-[4px] border border-bone/10 bg-surface overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setShowTrace((v) => !v)}
@@ -928,7 +928,7 @@ export function CreativeStudio({
                   </span>
                 </button>
                 {showTrace && (
-                  <div className="border-t border-[rgba(239,238,232,0.08)] divide-y divide-[rgba(239,238,232,0.06)] bg-obsidian">
+                  <div className="border-t border-bone/8 divide-y divide-bone/6 bg-obsidian">
                     {agentResult.trace.map((st) => (
                       <div
                         key={st.step}
@@ -939,7 +939,7 @@ export function CreativeStudio({
                             {String(st.step).padStart(2, "0")}
                           </span>
                           <span className="font-mono text-bone">{st.tool}</span>
-                          <span className="rounded-[2px] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-stone border border-[rgba(239,238,232,0.08)]">
+                          <span className="rounded-[2px] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-stone border border-bone/8">
                             {st.accelerator}
                           </span>
                           <span className="truncate text-ash">{st.inputSummary}</span>
@@ -958,7 +958,7 @@ export function CreativeStudio({
 
               {/* Editorial Critic Audit */}
               {agentResult.criticNotes.length > 0 && (
-                <div className="rounded-[4px] border-l-2 border-crimson border-y border-r border-y-[rgba(239,238,232,0.10)] border-r-[rgba(239,238,232,0.10)] bg-surface p-3.5 space-y-1">
+                <div className="rounded-[4px] border-l-2 border-crimson border-y border-r border-y-bone/10 border-r-bone/10 bg-surface p-3.5 space-y-1">
                   <div className="flex items-center gap-1.5 text-[11px] font-medium text-bone">
                     <CheckCircle2 className="h-3.5 w-3.5 text-crimson" />
                     Editorial Critic Audit
@@ -984,7 +984,7 @@ export function CreativeStudio({
                 </div>
 
                 {roughCutCuts.length === 0 ? (
-                  <p className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-surface p-4 text-ash">
+                  <p className="rounded-[3px] border border-bone/9 bg-surface p-4 text-ash">
                     No clips remaining in rough cut. Re-run the Editorial Agent to rebuild.
                   </p>
                 ) : (
@@ -1000,7 +1000,7 @@ export function CreativeStudio({
                       return (
                         <div
                           key={`${item.clip.id}-${idx}`}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[rgba(239,238,232,0.11)] bg-surface p-3 hover:border-[rgba(239,238,232,0.24)] transition-colors"
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-bone/11 bg-surface p-3 hover:border-bone/24 transition-colors"
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-1">
                             <span className="font-mono text-[11px] text-ash w-5 text-right tabular">
@@ -1011,7 +1011,7 @@ export function CreativeStudio({
                               type="button"
                               onClick={() => onOpenLightbox(item.clip)}
                               title="Play & inspect in Lightbox"
-                              className="relative h-12 w-20 shrink-0 overflow-hidden rounded-[2px] border border-[rgba(239,238,232,0.12)] bg-obsidian"
+                              className="relative h-12 w-20 shrink-0 overflow-hidden rounded-[2px] border border-bone/12 bg-obsidian"
                             >
                               {thumb ? (
                                 <div
@@ -1052,7 +1052,7 @@ export function CreativeStudio({
 
                           {/* Inline Trim Controls, Speed Conform & Taste Feedback */}
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <div className="flex items-center gap-1 rounded-[2px] border border-[rgba(239,238,232,0.10)] bg-obsidian px-2 py-1 font-mono text-[10px] text-stone">
+                            <div className="flex items-center gap-1 rounded-[2px] border border-bone/10 bg-obsidian px-2 py-1 font-mono text-[10px] text-stone">
                               <span>In</span>
                               <input
                                 type="number"
@@ -1095,7 +1095,7 @@ export function CreativeStudio({
                               className={`rounded-[2px] border px-2 py-1 font-mono text-[10px] tabular transition-colors ${
                                 item.speedPercent < 100
                                   ? "border-gold/50 bg-gold/10 text-gold"
-                                  : "border-[rgba(239,238,232,0.12)] bg-obsidian text-stone hover:text-bone"
+                                  : "border-bone/12 bg-obsidian text-stone hover:text-bone"
                               }`}
                             >
                               {item.speedPercent}%
@@ -1129,7 +1129,7 @@ export function CreativeStudio({
                               className={`rounded-[2px] border p-1.5 transition-colors ${
                                 isApproved
                                   ? "border-emerald-500/50 bg-emerald-950/40 text-emerald-300"
-                                  : "border-[rgba(239,238,232,0.10)] text-stone hover:text-emerald-400"
+                                  : "border-bone/10 text-stone hover:text-emerald-400"
                               }`}
                             >
                               <ThumbsUp className="h-3 w-3" />
@@ -1138,7 +1138,7 @@ export function CreativeStudio({
                               type="button"
                               onClick={() => handleFeedback(item.clip, "reject", idx)}
                               title="Remove from cut & teach agent to de-prioritize similar shots"
-                              className="rounded-[2px] border border-[rgba(239,238,232,0.10)] p-1.5 text-stone hover:border-crimson/50 hover:text-crimson transition-colors"
+                              className="rounded-[2px] border border-bone/10 p-1.5 text-stone hover:border-crimson/50 hover:text-crimson transition-colors"
                             >
                               <ThumbsDown className="h-3 w-3" />
                             </button>
@@ -1158,7 +1158,7 @@ export function CreativeStudio({
                     Matched Music Beds ({agentResult.recommendedMusic.length})
                   </h4>
                   {agentResult.recommendedMusic.length === 0 ? (
-                    <p className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-surface p-3 text-[11px] text-ash">
+                    <p className="rounded-[3px] border border-bone/9 bg-surface p-3 text-[11px] text-ash">
                       No local music indexed yet. Use stock prompts below or stage your music folder.
                     </p>
                   ) : (
@@ -1183,7 +1183,7 @@ export function CreativeStudio({
                     Matched Transition SFX ({agentResult.recommendedSfx.length})
                   </h4>
                   {agentResult.recommendedSfx.length === 0 ? (
-                    <p className="rounded-[3px] border border-[rgba(239,238,232,0.09)] bg-surface p-3 text-[11px] text-ash">
+                    <p className="rounded-[3px] border border-bone/9 bg-surface p-3 text-[11px] text-ash">
                       No local SFX indexed yet. Add your SFX pack to the Assets bank.
                     </p>
                   ) : (
@@ -1205,7 +1205,7 @@ export function CreativeStudio({
 
               {/* Stock Audio Prompts */}
               {agentResult.stockAudioPrompts.length > 0 && (
-                <div className="rounded-[4px] border border-[rgba(239,238,232,0.10)] bg-surface p-4 space-y-2">
+                <div className="rounded-[4px] border border-bone/10 bg-surface p-4 space-y-2">
                   <h4 className="font-medium text-bone">Stock Audio Search Prompts</h4>
                   <div className="flex flex-wrap gap-2">
                     {agentResult.stockAudioPrompts.map((kw) => (
@@ -1213,7 +1213,7 @@ export function CreativeStudio({
                         key={kw}
                         type="button"
                         onClick={() => copyText(kw)}
-                        className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.11)] bg-obsidian px-2.5 py-1.5 text-[11px] text-stone hover:border-bone/40 hover:text-bone transition-colors"
+                        className="flex items-center gap-1.5 rounded-[3px] border border-bone/11 bg-obsidian px-2.5 py-1.5 text-[11px] text-stone hover:border-bone/40 hover:text-bone transition-colors"
                       >
                         <Copy className="h-3 w-3 text-ash" />
                         {kw}
@@ -1237,7 +1237,7 @@ export function CreativeStudio({
             </div>
 
             {memoryRules.length === 0 ? (
-              <div className="rounded-[4px] border border-[rgba(239,238,232,0.10)] bg-surface p-8 text-center text-stone space-y-1.5">
+              <div className="rounded-[4px] border border-bone/10 bg-surface p-8 text-center text-stone space-y-1.5">
                 <BookMarked className="mx-auto h-5 w-5 text-ash" />
                 <p>No style rules saved yet.</p>
                 <p className="text-[11px] text-ash">
@@ -1252,8 +1252,8 @@ export function CreativeStudio({
                     key={rule.id}
                     className={`flex items-center justify-between gap-3 rounded-[3px] border px-3.5 py-3 transition-colors ${
                       rule.enabled
-                        ? "border-[rgba(239,238,232,0.12)] bg-surface"
-                        : "border-[rgba(239,238,232,0.06)] bg-obsidian opacity-55"
+                        ? "border-bone/12 bg-surface"
+                        : "border-bone/6 bg-obsidian opacity-55"
                     }`}
                   >
                     <div className="min-w-0 space-y-1">
@@ -1261,7 +1261,7 @@ export function CreativeStudio({
                         <span className="rounded-[2px] bg-raised px-1.5 py-0.5 font-mono text-[10px] text-bone">
                           {rule.scope}
                         </span>
-                        <span className="rounded-[2px] border border-[rgba(239,238,232,0.12)] px-1.5 py-0.5 font-mono text-[10px] text-stone capitalize">
+                        <span className="rounded-[2px] border border-bone/12 px-1.5 py-0.5 font-mono text-[10px] text-stone capitalize">
                           {rule.category}
                         </span>
                         <span
@@ -1306,7 +1306,7 @@ export function CreativeStudio({
         ) : mode === "blueprint" ? (
           !blueprint ? (
             <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-              <div className="rounded-[4px] border border-[rgba(239,238,232,0.12)] bg-surface p-4 text-stone">
+              <div className="rounded-[4px] border border-bone/12 bg-surface p-4 text-stone">
                 <Lightbulb className="h-5 w-5" />
               </div>
               <div className="space-y-1.5 max-w-md">
@@ -1321,13 +1321,13 @@ export function CreativeStudio({
             </div>
           ) : (
             <div className="mx-auto max-w-4xl space-y-6 text-xs">
-              <div className="flex flex-wrap items-start justify-between gap-4 rounded-[4px] border border-[rgba(239,238,232,0.12)] bg-surface p-4">
+              <div className="flex flex-wrap items-start justify-between gap-4 rounded-[4px] border border-bone/12 bg-surface p-4">
                 <div className="space-y-2 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-[2px] bg-bone px-2 py-0.5 text-[11px] font-medium text-obsidian">
                       {blueprint.moodProfile}
                     </span>
-                    <span className="rounded-[2px] border border-[rgba(239,238,232,0.16)] bg-obsidian px-2 py-0.5 font-mono text-[11px] text-bone tabular">
+                    <span className="rounded-[2px] border border-bone/16 bg-obsidian px-2 py-0.5 font-mono text-[11px] text-bone tabular">
                       {blueprint.targetBpm}
                     </span>
                     {blueprint.visionClipsSeen && blueprint.visionClipsSeen.length > 0 && (
@@ -1360,7 +1360,7 @@ export function CreativeStudio({
               </div>
 
               {blueprint.llmNotes && (
-                <div className="rounded-[4px] border-l-2 border-crimson border-y border-r border-y-[rgba(239,238,232,0.10)] border-r-[rgba(239,238,232,0.10)] bg-surface p-4 space-y-1.5">
+                <div className="rounded-[4px] border-l-2 border-crimson border-y border-r border-y-bone/10 border-r-bone/10 bg-surface p-4 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-xs font-medium text-bone">
                     <Sparkles className="h-3.5 w-3.5 text-crimson" />
                     Director Note
@@ -1377,11 +1377,11 @@ export function CreativeStudio({
                   {blueprint.beats.map((beat) => (
                     <div
                       key={beat.title}
-                      className="rounded-[4px] border border-[rgba(239,238,232,0.11)] bg-surface p-4 space-y-3"
+                      className="rounded-[4px] border border-bone/11 bg-surface p-4 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-medium text-bone">{beat.title}</span>
-                        <span className="rounded-[2px] bg-obsidian px-2 py-0.5 font-mono text-[10px] text-stone border border-[rgba(239,238,232,0.10)] tabular">
+                        <span className="rounded-[2px] bg-obsidian px-2 py-0.5 font-mono text-[10px] text-stone border border-bone/10 tabular">
                           {beat.timeRange}
                         </span>
                       </div>
@@ -1400,7 +1400,7 @@ export function CreativeStudio({
                                 key={c.id}
                                 type="button"
                                 onClick={() => onOpenLightbox(c)}
-                                className="group flex items-center gap-2.5 rounded-[3px] border border-[rgba(239,238,232,0.11)] bg-obsidian pr-2.5 overflow-hidden text-left hover:border-bone/45 transition-colors"
+                                className="group flex items-center gap-2.5 rounded-[3px] border border-bone/11 bg-obsidian pr-2.5 overflow-hidden text-left hover:border-bone/45 transition-colors"
                               >
                                 {thumb ? (
                                   <div
@@ -1435,7 +1435,7 @@ export function CreativeStudio({
                 </div>
               </div>
 
-              <div className="rounded-[4px] border border-[rgba(239,238,232,0.12)] bg-surface p-4 space-y-3">
+              <div className="rounded-[4px] border border-bone/12 bg-surface p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-medium text-bone">
                     <MessageSquare className="h-3.5 w-3.5 text-stone" />
@@ -1456,7 +1456,7 @@ export function CreativeStudio({
                         type="button"
                         disabled={chatBusy}
                         onClick={() => handleSendChat(false, q)}
-                        className="rounded-[2px] border border-[rgba(239,238,232,0.11)] bg-obsidian px-2.5 py-1 text-[11px] text-stone hover:border-bone/40 hover:text-bone disabled:opacity-40 transition-colors"
+                        className="rounded-[2px] border border-bone/11 bg-obsidian px-2.5 py-1 text-[11px] text-stone hover:border-bone/40 hover:text-bone disabled:opacity-40 transition-colors"
                       >
                         {q}
                       </button>
@@ -1469,8 +1469,8 @@ export function CreativeStudio({
                         key={idx}
                         className={`rounded-[3px] px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
                           m.role === "user"
-                            ? "ml-10 border border-[rgba(239,238,232,0.18)] bg-raised text-bone"
-                            : "mr-6 border border-[rgba(239,238,232,0.09)] bg-obsidian text-stone"
+                            ? "ml-10 border border-bone/18 bg-raised text-bone"
+                            : "mr-6 border border-bone/9 bg-obsidian text-stone"
                         }`}
                       >
                         {m.content}
@@ -1491,13 +1491,13 @@ export function CreativeStudio({
                       }
                     }}
                     placeholder='Ask for ideas or request a revision (e.g. "Lead Beat 1 with C0042")'
-                    className="flex-1 rounded-[3px] border border-[rgba(239,238,232,0.12)] bg-obsidian px-3 py-1.5 text-xs text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
+                    className="flex-1 rounded-[3px] border border-bone/12 bg-obsidian px-3 py-1.5 text-xs text-bone placeholder-ash focus:border-bone/45 focus:outline-none"
                   />
                   <button
                     type="button"
                     disabled={chatBusy || !chatInput.trim()}
                     onClick={() => handleSendChat(false)}
-                    className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.16)] bg-raised px-3 py-1.5 text-xs text-bone hover:border-bone/45 disabled:opacity-40 transition-colors"
+                    className="flex items-center gap-1.5 rounded-[3px] border border-bone/16 bg-raised px-3 py-1.5 text-xs text-bone hover:border-bone/45 disabled:opacity-40 transition-colors"
                   >
                     {chatBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1510,7 +1510,7 @@ export function CreativeStudio({
                     type="button"
                     disabled={chatBusy || !chatInput.trim()}
                     onClick={() => handleSendChat(true)}
-                    className="flex items-center gap-1.5 rounded-[3px] bg-bone px-3 py-1.5 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-40 transition-colors"
+                    className="flex items-center gap-1.5 rounded-[3px] bg-bone px-3 py-1.5 text-xs font-medium text-obsidian hover:opacity-90 disabled:opacity-40 transition-colors"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${chatBusy ? "animate-spin" : ""}`} />
                     Revise Blueprint
@@ -1521,7 +1521,7 @@ export function CreativeStudio({
           )
         ) : !audioMatch ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-            <div className="rounded-[4px] border border-[rgba(239,238,232,0.12)] bg-surface p-4 text-stone">
+            <div className="rounded-[4px] border border-bone/12 bg-surface p-4 text-stone">
               <Music className="h-5 w-5" />
             </div>
             <div className="space-y-1.5 max-w-md">
@@ -1534,12 +1534,12 @@ export function CreativeStudio({
           </div>
         ) : (
           <div className="mx-auto max-w-4xl space-y-5 text-xs">
-            <div className="rounded-[4px] border border-[rgba(239,238,232,0.12)] bg-surface p-4 space-y-1.5">
+            <div className="rounded-[4px] border border-bone/12 bg-surface p-4 space-y-1.5">
               <div className="flex items-center gap-2">
                 <span className="rounded-[2px] bg-bone px-2 py-0.5 text-[11px] font-medium text-obsidian">
                   {audioMatch.inferredMood}
                 </span>
-                <span className="rounded-[2px] border border-[rgba(239,238,232,0.16)] bg-obsidian px-2 py-0.5 font-mono text-[11px] text-bone tabular">
+                <span className="rounded-[2px] border border-bone/16 bg-obsidian px-2 py-0.5 font-mono text-[11px] text-bone tabular">
                   {audioMatch.targetBpmRange}
                 </span>
               </div>
@@ -1590,7 +1590,7 @@ export function CreativeStudio({
               </div>
             </div>
 
-            <div className="rounded-[4px] border border-[rgba(239,238,232,0.10)] bg-surface p-4 space-y-2">
+            <div className="rounded-[4px] border border-bone/10 bg-surface p-4 space-y-2">
               <h4 className="font-medium text-bone">Stock Audio Search Keywords</h4>
               <div className="flex flex-wrap gap-2">
                 {audioMatch.stockKeywords.map((kw) => (
@@ -1598,7 +1598,7 @@ export function CreativeStudio({
                     key={kw}
                     type="button"
                     onClick={() => copyText(kw)}
-                    className="flex items-center gap-1.5 rounded-[3px] border border-[rgba(239,238,232,0.11)] bg-obsidian px-2.5 py-1.5 text-[11px] text-stone hover:border-bone/40 hover:text-bone transition-colors"
+                    className="flex items-center gap-1.5 rounded-[3px] border border-bone/11 bg-obsidian px-2.5 py-1.5 text-[11px] text-stone hover:border-bone/40 hover:text-bone transition-colors"
                   >
                     <Copy className="h-3 w-3 text-ash" />
                     {kw}

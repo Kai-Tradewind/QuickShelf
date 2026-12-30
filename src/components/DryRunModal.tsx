@@ -65,9 +65,9 @@ export function DryRunModal({ plan, executing, onCancel, onConfirm }: DryRunModa
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-xs p-6">
-      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-[4px] border border-[rgba(239,238,232,0.14)] bg-surface shadow-2xl">
+      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-[4px] border border-bone/14 bg-surface shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[rgba(239,238,232,0.10)] px-5 py-4">
+        <div className="flex items-center justify-between border-b border-bone/10 px-5 py-4">
           <div className="flex items-center gap-3 min-w-0">
             <FolderTree className="h-4 w-4 text-crimson shrink-0" />
             <div className="min-w-0">
@@ -255,7 +255,7 @@ export function DryRunModal({ plan, executing, onCancel, onConfirm }: DryRunModa
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-[rgba(239,238,232,0.10)] bg-obsidian px-5 py-3.5">
+        <div className="flex items-center justify-between border-t border-bone/10 bg-obsidian px-5 py-3.5">
           <span className="text-[11px] text-ash">
             Original camera filenames preserved for Resolve relinking · Full Undo logged
           </span>
@@ -263,7 +263,7 @@ export function DryRunModal({ plan, executing, onCancel, onConfirm }: DryRunModa
             <button
               type="button"
               onClick={onCancel}
-              className="rounded-[3px] border border-[rgba(239,238,232,0.14)] px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
+              className="rounded-[3px] border border-bone/14 px-3 py-1.5 text-xs text-stone hover:text-bone transition-colors"
             >
               Cancel
             </button>
@@ -271,7 +271,7 @@ export function DryRunModal({ plan, executing, onCancel, onConfirm }: DryRunModa
               type="button"
               disabled={executing || plan.movableCount === 0}
               onClick={onConfirm}
-              className="flex items-center gap-1.5 rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:bg-white disabled:opacity-40 transition-colors"
+              className="flex items-center gap-1.5 rounded-[3px] bg-bone px-4 py-1.5 text-xs font-medium text-obsidian hover:opacity-90 disabled:opacity-40 transition-colors"
             >
               <Check className="h-3.5 w-3.5" />
               {executing

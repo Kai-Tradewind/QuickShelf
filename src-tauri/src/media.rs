@@ -122,7 +122,10 @@ pub fn clear_preview_cache(cache_dir: &Path) -> Result<(usize, f64), String> {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_lowercase();
-        if !(name.ends_with("_strip.jpg") || name.ends_with("_proxy.mp4")) {
+        if !(name.ends_with("_strip.jpg")
+            || name.ends_with("_proxy.mp4")
+            || (name.starts_with("sheet_") && name.ends_with(".jpg")))
+        {
             continue;
         }
         let sz = entry.metadata().map(|m| m.len()).unwrap_or(0);
@@ -434,6 +437,13 @@ pub fn probe_asset(path: &Path, media_type: &str, ffprobe_bin: &str) -> ClipReco
                     }
                 }
             }
+        }
+    } else if media_type == "graphic" && crate::print_studio::is_printable_photo_path(path) {
+        if let Ok((iw, ih)) = image::image_dimensions(path) {
+            let exif_ori = crate::print_studio::read_exif_orientation(path);
+            let (ow, oh) = crate::print_studio::oriented_dimensions(iw, ih, exif_ori, 0);
+            width = ow as i32;
+            height = oh as i32;
         }
     }
 

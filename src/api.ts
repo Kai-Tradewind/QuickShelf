@@ -22,6 +22,16 @@ import type {
   LocalLlmStatus,
   MoveBatchSummary,
   OllamaPullResult,
+  NativePrintResult,
+  PrintBatchExportRequest,
+  PrintBatchExportResult,
+  PrintJobOptions,
+  PrintPhotoCandidate,
+  PrintTrayItem,
+  PrintTrayPatch,
+  PrinterCapabilities,
+  PrinterDeviceInfo,
+  PrinterPresetResult,
   QuickstartRequest,
   QuickstartResult,
   RemovableDriveInfo,
@@ -29,6 +39,7 @@ import type {
   ResolveExportResult,
   RoughCutFeedbackRequest,
   ToolchainStatus,
+  VerifiedPrintSettings,
 } from "./types";
 
 export const api = {
@@ -95,5 +106,40 @@ export const api = {
     invoke<QuickstartResult>("run_project_quickstart", { req }),
   exportResolveFcpxml: (req: ResolveExportRequest) =>
     invoke<ResolveExportResult>("export_resolve_fcpxml", { req }),
+  scanPrintFolder: (folderPath: string) =>
+    invoke<PrintPhotoCandidate[]>("scan_print_folder", { folderPath }),
+  listPrintTray: () => invoke<PrintTrayItem[]>("list_print_tray"),
+  addToPrintTray: (filePaths: string[]) =>
+    invoke<PrintTrayItem[]>("add_to_print_tray", { filePaths }),
+  updatePrintTrayItem: (id: string, patch: PrintTrayPatch) =>
+    invoke<PrintTrayItem>("update_print_tray_item", { id, patch }),
+  removeFromPrintTray: (id: string) => invoke<void>("remove_from_print_tray", { id }),
+  clearPrintTray: () => invoke<void>("clear_print_tray"),
+  prepareDirectPrintSheets: (autoRotateForTray: boolean) =>
+    invoke<string[]>("prepare_direct_print_sheets", { autoRotateForTray }),
+  exportPrintBatch: (req: PrintBatchExportRequest) =>
+    invoke<PrintBatchExportResult>("export_print_batch", { req }),
+  listWindowsPrinters: () => invoke<PrinterDeviceInfo[]>("list_windows_printers"),
+  getPrinterCapabilities: (printerName: string, forceRefresh = false) =>
+    invoke<PrinterCapabilities>("get_printer_capabilities", { printerName, forceRefresh }),
+  verifyPrinterOptions: (printerName: string, options: PrintJobOptions) =>
+    invoke<VerifiedPrintSettings>("verify_printer_options", { printerName, options }),
+  configurePrinterPreset: (printerName: string, seedOptions?: PrintJobOptions | null) =>
+    invoke<PrinterPresetResult>("configure_printer_preset", {
+      printerName,
+      seedOptions: seedOptions ?? null,
+    }),
+  clearPrinterPreset: (printerName: string) =>
+    invoke<void>("clear_printer_preset", { printerName }),
+  printBatchNative: (
+    printerName: string,
+    autoRotateForTray: boolean,
+    options?: PrintJobOptions | null
+  ) =>
+    invoke<NativePrintResult>("print_batch_native", {
+      printerName,
+      autoRotateForTray,
+      options: options ?? null,
+    }),
   revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
 };
